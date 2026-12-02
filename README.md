@@ -45,19 +45,19 @@ Ghostscript incantations and per-format flags.
 
 `onadiet` puts the file on a diet **on your machine**: it figures out what's making it heavy, slims it to
 hit your size target while holding a quality floor, **never touches your original**, refuses to silently
-break a signed or form PDF, and hands you a receipt of exactly what changed.
+break a signed PDF (form fields are kept), and hands you a receipt of exactly what changed.
 
 ```bash
-diet report.pdf --to 5mb
+diet deck.pdf --to 6mb
 ```
 
 ```txt
-report.pdf   41.2 MB → 4.7 MB   (−88.6%)
-  plan:     balanced · downsampled 18 images 300→150dpi, re-encoded JPEG q≈74
-  quality:  SSIM 0.981 (above floor 0.95)
-  safety:   ✓ no signature, no form fields
-  → wrote report.diet.pdf (original untouched)
+slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, q70@50%, q80@50%, q70@70%, q80@85%, q85@50%, q70@85%) → deck.diet.pdf
 ```
+
+That is a real run of the published `onadiet` 0.1.1 on the 9 MB roadshow deck from [Measured, not
+promised](#measured-not-promised). Ask the same deck for `--to 5mb` and it refuses instead: holding the
+`balanced` floor, the smallest it can reach is about 5.01 MB, so it keeps your original and says so.
 
 No account. No upload. No cloud. It's your file; it stays your file.
 
@@ -280,8 +280,10 @@ Files/PDF is the launch wedge — v1 ships _only_ that, and earns each next rung
 
 ## Status & roadmap
 
-Planning. Build order: **PDF-to-a-target-size (safe) → images/SVG as table-stakes → folder budgets →
-agent Skill → the franchise**. See [docs/ROADMAP.md](./docs/ROADMAP.md).
+Built and published. PDF, images, SVG and folders work end to end, all five packages are on npm at `0.1.1`,
+and the Homebrew tap and the Claude Code Skill are shipped; a cross-agent MCP server is the remaining channel.
+Build order: **PDF-to-a-target-size (safe) → images/SVG as table-stakes → folder budgets → agent Skill → the
+franchise**. See [docs/ROADMAP.md](./docs/ROADMAP.md).
 
 ## License
 
