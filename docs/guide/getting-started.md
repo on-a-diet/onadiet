@@ -47,17 +47,16 @@ Install from npm: `npm i -g onadiet` (or `npx onadiet`). To hack on onadiet itse
 ## The 60-second first run
 
 ```bash
-diet report.pdf --to 5mb
+diet deck.pdf --to 6mb
 ```
 
 ```txt
-report.pdf   41.2 MB → 4.7 MB   (−88.6%)
-  plan:     balanced · downsampled 18 images 300→150dpi, re-encoded JPEG q≈74
-  quality:  SSIM 0.981 (floor 0.95)   safety: ✓ no signature/forms
-  → wrote report.diet.pdf   (original untouched)
+slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, q70@50%, q80@50%, q70@70%, q80@85%, q85@50%, q70@85%) → deck.diet.pdf
 ```
 
-It wrote a **new** file (`report.diet.pdf`) and left your original alone. That's the default, always.
+It wrote a **new** file (`deck.diet.pdf`) and left your original alone. That's the default, always. (This is a
+real run on the 9 MB deck the README measures. Ask that deck for `--to 5mb` and it refuses honestly instead: the
+smallest it can reach while holding the `balanced` quality floor is about 5.01 MB.)
 
 ## Everyday commands
 
