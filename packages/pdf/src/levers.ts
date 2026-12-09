@@ -7,6 +7,9 @@
  * `quality:scale`; `recodeToJpeg` is not part of the key because the codec always emits JPEG, so recode
  * variants of the same operating point are identical.
  *
+ * Each lever carries the image's effective resolution (from {@link measurePlacements}) so the search can
+ * keep it above the plan's readability minimum.
+ *
  * Only {@link PdfImage.slimmable} images (single-filter DCTDecode, Device or ICC-based gray/RGB, no decode parameters,
  * mask, or decode remap) are handled —
  * others are skipped and left untouched (re-encoding them would risk silent corruption).
@@ -21,6 +24,7 @@ import {
   type RasterImage,
 } from '@onadiet/core'
 import type { PdfImage } from './pdf-images'
+import type { ImagePlacement } from './placement'
 import { resampleRaster } from './image-codec'
 
 /** A search lever paired with the source image and its decoded original raster (kept for the apply step). */
@@ -28,6 +32,8 @@ export interface PdfImageLever {
   readonly image: PdfImage
   readonly raster: RasterImage
   readonly lever: ImageLever
+  /** Where the image is drawn (its effective resolution); absent when the document has no pages. */
+  readonly placement: ImagePlacement | undefined
 }
 
 export async function buildImageLevers(
@@ -35,6 +41,7 @@ export async function buildImageLevers(
   codec: ImageCodec,
   metric: QualityMetric,
   signal?: AbortSignal,
+  placements: ReadonlyMap<string, ImagePlacement> = new Map(),
 ): Promise<PdfImageLever[]> {
   const levers: PdfImageLever[] = []
   for (const image of images) {
@@ -61,10 +68,17 @@ export async function buildImageLevers(
       return pending
     }
 
+    const placement = placements.get(image.ref.tag)
     levers.push({
       image,
       raster,
-      lever: { id: image.ref.tag, originalBytes: image.bytes, evaluate },
+      placement,
+      lever: {
+        id: image.ref.tag,
+        originalBytes: image.bytes,
+        ...(placement !== undefined ? { ppi: placement.ppi } : {}),
+        evaluate,
+      },
     })
   }
   return levers

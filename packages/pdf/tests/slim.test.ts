@@ -311,3 +311,93 @@ describe('pdfAdapter.slim — invalid request returns a failure (never throws)',
     if (!result.outcome.ok) expect(result.outcome.reason).toBe('UNKNOWN_PLAN')
   })
 })
+
+/** A one-page PDF whose single JPEG is drawn `inches` wide and tall (so its ppi is its pixel width / inches). */
+async function pdfWithImageDrawnAt(jpeg: Buffer, inches: number): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const img = await doc.embedJpg(jpeg)
+  const page = doc.addPage([612, 792])
+  page.drawImage(img, { x: 0, y: 0, width: inches * 72, height: inches * 72 })
+  return doc.save()
+}
+
+async function outputImageWidth(output: Uint8Array | null): Promise<number> {
+  if (output === null) throw new Error('expected an output file')
+  return findImages(await PDFDocument.load(output))[0]?.width ?? 0
+}
+
+describe('pdfAdapter.slim — readability floor', () => {
+  // 1500 px drawn 5 in wide is 300 ppi.
+  const SIZE = 1500
+  const scan300 = async (): Promise<Uint8Array> =>
+    pdfWithImageDrawnAt(await photoJpeg(SIZE, SIZE), 5)
+
+  it('never writes keto below 120 ppi, and crash is unrestricted', async () => {
+    const input = await scan300()
+    const keto = await pdfAdapter.slim(input, { plan: 'keto' })
+    expect(await outputImageWidth(keto.output)).toBeGreaterThanOrEqual(0.4 * SIZE)
+    const crash = await pdfAdapter.slim(input, { plan: 'crash' })
+    expect(await outputImageWidth(crash.output)).toBeLessThan(0.4 * SIZE)
+  })
+
+  it('never writes balanced below 150 ppi', async () => {
+    const result = await pdfAdapter.slim(await scan300(), { plan: 'balanced' })
+    expect(await outputImageWidth(result.output)).toBeGreaterThanOrEqual(0.5 * SIZE)
+  })
+
+  it('re-encodes an image already at 150 ppi at full scale only under lowcarb', async () => {
+    const input = await pdfWithImageDrawnAt(await photoJpeg(750, 750, 100), 5)
+    const result = await pdfAdapter.slim(input, { plan: 'lowcarb' })
+    if (result.output !== null) expect(await outputImageWidth(result.output)).toBe(750)
+    if (result.outcome.ok && !result.outcome.keptOriginal) {
+      expect(result.outcome.readability).toEqual({
+        minPpi: 200,
+        lowestPpi: 150,
+        assumedPlacements: 0,
+      })
+    }
+  })
+
+  it('reports the readability summary on the receipt', async () => {
+    const result = await pdfAdapter.slim(await scan300(), { plan: 'keto' })
+    expect(result.outcome.ok).toBe(true)
+    if (!result.outcome.ok) return
+    const { readability } = result.outcome
+    expect(readability?.minPpi).toBe(120)
+    expect(readability?.assumedPlacements).toBe(0)
+    expect(readability?.lowestPpi).toBeGreaterThanOrEqual(120)
+    expect(readability?.lowestPpi).toBeLessThanOrEqual(300)
+
+    const crash = await pdfAdapter.slim(await scan300(), { plan: 'crash' })
+    if (crash.outcome.ok) expect(crash.outcome.readability).not.toHaveProperty('minPpi')
+  })
+
+  it('counts an image with no measurable drawing as an assumed full-page placement', async () => {
+    const input = await photoPdf() // drawn by pdf-lib, so measured; strip the page content to unmeasure it
+    const doc = await PDFDocument.load(input)
+    doc.getPages()[0]?.node.delete(PDFName.of('Contents'))
+    const result = await pdfAdapter.slim(await doc.save(), { plan: 'crash' })
+    expect(result.outcome.ok && result.outcome.readability?.assumedPlacements).toBe(1)
+  })
+
+  it('does not let request.floor change the readability minimum', async () => {
+    const input = await scan300()
+    const result = await pdfAdapter.slim(input, { plan: 'keto', floor: 0 })
+    expect(await outputImageWidth(result.output)).toBeGreaterThanOrEqual(0.4 * SIZE)
+  })
+
+  it('names the readability floor when it is what blocks the target', async () => {
+    const input = await scan300()
+    // The smallest keto output that keeps 120 ppi; a target a little under it is reachable only by
+    // downscaling further (keto's 0.35 step is 105 ppi), so the readability floor is what blocks it.
+    const readable = await pdfAdapter.slim(input, { plan: 'keto', floor: 0 })
+    const target = Math.floor((readable.output as Uint8Array).length * 0.8)
+    const result = await pdfAdapter.slim(input, { plan: 'keto', floor: 0, targetBytes: target })
+    expect(result.outcome.ok).toBe(false)
+    if (!result.outcome.ok) {
+      expect(result.outcome.reason).toBe('TARGET_INFEASIBLE')
+      expect(result.outcome.detail).toContain('keeping small print readable (≥ 120 ppi)')
+      expect(result.outcome.detail).not.toContain('--force')
+    }
+  })
+})
