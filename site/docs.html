@@ -443,7 +443,8 @@
                   <td class="mono">-o / --output</td>
                   <td class="mono">file</td>
                   <td>
-                    Write the single-file output to exactly this name (replaces an existing file).
+                    Write the single-file output to exactly this name (replaces an existing file,
+                    never the input).
                   </td>
                 </tr>
                 <tr>
@@ -451,16 +452,9 @@
                   <td class="mono">dir</td>
                   <td>
                     Output directory (default: the sibling
-                    <span class="mono">&lt;name&gt;-&lt;plan&gt;-diet</span> path).
-                  </td>
-                </tr>
-                <tr>
-                  <td class="mono">--if-exists</td>
-                  <td class="mono">replace|rename|stop</td>
-                  <td>
-                    When the default output exists: replace it, write the first free
-                    <span class="mono">-2</span>, <span class="mono">-3</span> name, or stop (exit
-                    4). Unset: ask at a terminal, otherwise stop.
+                    <span class="mono">&lt;name&gt;-&lt;plan&gt;-diet</span> path). A same-named
+                    file already there is asked about at a terminal, and stops the run (exit 4)
+                    otherwise.
                   </td>
                 </tr>
                 <tr>

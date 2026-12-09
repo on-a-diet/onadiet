@@ -24,8 +24,7 @@ covers the common path; this is the exhaustive reference.
 | `--plan <p>`                     | all        | Quality plan: `cleanse` · `balanced` (default) · `lowcarb` (visually-lossless floor) · `keto` · `crash`.                                                                     |
 | `--format <f>`                   | images     | `keep` · `auto` (pick best) · `jpeg` · `png` · `webp` · `avif`.                                                                                                              |
 | `-o <file>`                      | file       | Write the output to exactly this name (replaces an existing file). Not with `--out`; a usage error on a folder.                                                              |
-| `--out <dir>`                    | all        | Write output to a directory instead of next to the input (replaces same-named files).                                                                                        |
-| `--if-exists <what>`             | all        | When the default output exists: `replace`, `rename` (first free `-2`, `-3`, …) or `stop`. Unset: stop with exit `4` (agents are never asked).                                |
+| `--out <dir>`                    | all        | Write output to a directory instead of next to the input. A same-named file already there stops the run (exit `4`); an agent is never asked.                                 |
 | `--force`                        | all        | Proceed on a signed/form PDF (**breaks the signature**) **and drop the quality floors** (chases the size, may visibly degrade). Deliberate override — confirm with the user. |
 | `--json`                         | all        | Machine-readable receipt. Use it to report the real before/after.                                                                                                            |
 | `--include` / `--exclude <glob>` | folder     | Filter which files are considered.                                                                                                                                           |
@@ -39,7 +38,7 @@ covers the common path; this is the exhaustive reference.
 
 Single file:
 
-- `ok` — `false` if onadiet couldn't proceed; nothing written. Engine outcomes (signed PDF, target infeasible) include `reason` + `detail`; input/IO errors (unsupported type, unreadable, over `--max-input`, would-overwrite) instead carry a flat `error` string. An output that already exists carries `reason: "OUTPUT_EXISTS"`, `error` and `output` (exit `4`); fix it with `-o`, `--if-exists rename` or `--if-exists replace`.
+- `ok` — `false` if onadiet couldn't proceed; nothing written. Engine outcomes (signed PDF, target infeasible) include `reason` + `detail`; input/IO errors (unsupported type, unreadable, over `--max-input`, would-overwrite) instead carry a flat `error` string. An output that already exists carries `reason: "OUTPUT_EXISTS"`, `error` and `output` (exit `4`); fix it with `-o <file>` or a different `--out` folder.
 - `keptOriginal: true` — couldn't beat the input, or it's already under target; original untouched, nothing written.
 - `inputBytes`, `outputBytes`, `savedPercent` — measured before/after (percent already computed, one decimal).
 - `output` — where the result was written (`null` on a dry-run / `plan`).

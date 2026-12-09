@@ -102,13 +102,15 @@ were updated. See [the readability floor](./guide/pdf.md#the-readability-floor).
   log); the README `--to 5mb` and `--to 6mb` transcripts are recorded runs of the published 0.1.1 release and will
   be re-recorded with the next release.
 
-**Output names and the replace question, built (on the tab-completion branch, not yet released).** The default
-output name carries the plan (`report-balanced-diet.pdf`, `photos-keto-diet/`); `-o, --output <file>` and `--if-exists
-replace|rename|stop` are new; a person at a terminal is asked before an existing default output is replaced, and anyone
-else stops with exit `4` (`OUTPUT_EXISTS` in `--json`). `plan` shows the destination and whether it exists; `-o`, `--out`
-and `--if-exists` apply to `slim` and `plan`. A real-terminal test drives the question through a pseudo-terminal. See
-[Output names and existing outputs](./guide/cli.md#output-names-and-existing-outputs). Follow-ups: the `--help` screen
-rendered from the spec; `--in-place`, `--backup` and `--quiet` remain future work.
+**Output names and the replace question, built (not yet released; tab completion shipped in the same unreleased
+version).** The default output name carries the plan (`report-balanced-diet.pdf`, `photos-keto-diet/`, and for
+`--to-total` the plan that fit); `-o, --output <file>` names a file and replaces it. An existing default output, or a
+same-named file in an `--out` folder, is asked about at a terminal and otherwise stops with exit `4`
+(`OUTPUT_EXISTS` in `--json`); no question is asked when `CI` is set. `plan` shows the destination, what a real run
+would do, and refuses what a real run refuses. A folder output that contains the input is refused. A real-terminal
+test drives the question through a pseudo-terminal. See
+[Output names and existing outputs](./guide/cli.md#output-names-and-existing-outputs). Follow-ups: the `--help`
+screen rendered from the spec; `--in-place`, `--backup` and `--quiet` remain future work.
 
 **Shell tab completion, shipped.** `diet completion <zsh|bash>` prints a completion script generated from one
 declarative CLI spec (`packages/cli/src/spec.ts`: verbs, flags, value kinds, descriptions, applicable verbs). A
@@ -693,10 +695,35 @@ completed for `weigh`, which ignores it. **Deferred:**
   `diet completion bash --json`. Decide whether the parser should reject them using the spec, which would also check each command's
   applicable flags against `run.ts`. Fix with a later change (`--out` applicability is now settled in the spec: slim and plan).
 - _medium_ · no full pty-driven zsh completion test; the zsh script is only parsed, loaded with and without
-  `compinit`, and checked for registration. Partly covered now; the remainder when a pty test harness exists.
+  `compinit`, and checked for registration. A pty test harness now exists (`packages/cli/tests/integration/pty-driver.py`,
+  added with the output question); driving the zsh completion through it is the remaining work.
 - _low_ · `FORMAT_VALUES` is not checked for exhaustiveness against `FormatRequest`. Fix with the next completion
   change.
 - _low_ · zsh does not offer `--include` or `--exclude` a second time, though the parser accepts repeats (the
   `'*--include...'` form of the spec). Fix with the next completion change.
 - _low_ (docs) · macOS Terminal starts bash as a login shell, so the bash install line belongs in `~/.bash_profile`
   there. Fix with the next docs pass.
+
+**Output names and the replace question (found by a review of the change, 2026-12-09).** Fixed in-phase: `--to-total`
+names its folder after the plan that fit and asks after the sweep; the `--timeout` clock no longer runs while a
+question waits for an answer; an output folder that contains the input is refused (this also affected the default
+code path before this change); `plan` refuses what a real run refuses; `--if-exists` was removed; no question is
+asked when `CI` is set. **Deferred:**
+
+- _low_ · a dangling symlink at a `-N` name reads as free, because `stat` follows symlinks. Use `lstat` in `stat`
+  and `firstFree`. Fix with the next output change.
+- _low_ · an output folder path that is a regular file reports `0 B → 0 B` and exits 2. Fail early with a clear
+  message. Fix with the next output change.
+- _low_ · messages show a path as the user typed it in some places and absolute in others (default folders are
+  absolute). Fix with the help-screen change.
+- _low_ · `--out` to a missing folder fails with an unhelpful `cannot write` for one file (before this change too).
+  Fix with the next output change.
+- _low_ · `stat` on the ports overlaps `size` and `isDirectory`. Fold them together in a ports cleanup.
+- _low_ · two in-memory fakes exist in the tests (`tests/index.test.ts` and `tests/fake-ports.ts`). Merge them into
+  `fake-ports`.
+- _low_ · the pseudo-terminal test uses an existing `dist` without checking that it is fresh, so it can test a stale
+  build. Rebuild or compare timestamps first.
+- _low_ · a planted symlinked subfolder inside an existing output folder can redirect writes onto originals (before
+  this change too). Check each destination's real path before writing.
+- _low_ · writing into an existing folder leaves its other files, so a `--to-total` fit describes the files
+  written, not the folder's contents. Documented in the CLI guide; revisit if a "clean folder" option is wanted.

@@ -140,7 +140,7 @@ contract-signed.pdf   ✋ skipped
 
 Other honest outcomes: _"kept original — already smaller than any candidate we tried"_ (skip-if-larger),
 and everything writes to a temp file then atomic-renames, so a crash never leaves a half-written file.
-Your originals are never overwritten — output always goes to a sibling `<name>-<plan>-diet.<ext>` (or the file you name with `-o`, or your `--out` directory). Run `diet` again with the same plan and the output already exists: at a terminal it asks whether to replace it, rename the new file or cancel; in a script it stops (exit `4`) unless you pass `--if-exists replace` or `--if-exists rename` (see the [CLI guide](./cli.md#output-names-and-existing-outputs)).
+Your originals are never overwritten — output always goes to a sibling `<name>-<plan>-diet.<ext>` (or the file you name with `-o`, or your `--out` directory). Run `diet` again with the same plan and the output already exists: at a terminal it asks whether to replace it, rename the new file or cancel; in a script, an agent or a CI job it stops (exit `4`); pass `-o <file>` to name the output yourself (see the [CLI guide](./cli.md#output-names-and-existing-outputs)).
 
 ## Folders
 

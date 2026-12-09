@@ -204,7 +204,8 @@ Folder mode holds every single-file safety invariant, plus the folder-specific o
 1. **Never overwrite an original.** Folder output is a **new tree** (`<dir>-<plan>-diet/` by default, or `--out`);
    onadiet never rewrites files in place (too easy to lose data at scale). If the default folder already
    exists, it is never written into silently: a person at a terminal is asked once, before slimming, and
-   anyone else gets `--if-exists replace|rename|stop` or a stop with exit `4` (see the
+   anyone else gets a stop with exit `4`. The same goes for same-named files already in a `--out` folder. An
+   output folder that is, is inside, or contains the input is refused with exit `4` (see the
    [CLI guide](./cli.md#output-names-and-existing-outputs)).
 2. **Never write a bigger file** — per file: if no candidate beats the input, the original bytes are copied
    through (`keptOriginal`), never a larger re-encode.
