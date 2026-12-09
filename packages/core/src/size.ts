@@ -12,11 +12,13 @@ const UNITS: Readonly<Record<string, number>> = {
   gib: 1_073_741_824,
 }
 
-const SIZE_RE = /^\s*([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)?\s*$/
+// Matched against the trimmed input, so no two quantifiers can claim the same characters: a pattern with a
+// whitespace run on both sides of the optional unit takes quadratic time on a long run of spaces.
+const SIZE_RE = /^([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)?$/
 
 /** Parse a human size like `5mb`, `500kb`, `2.5 MiB`, or a bare byte count into a number of bytes. */
 export function parseSize(input: string): number {
-  const match = SIZE_RE.exec(input)
+  const match = SIZE_RE.exec(input.trim())
   const num = match?.[1]
   if (num === undefined) {
     throw new OnadietError('INVALID_SIZE', `Not a valid size: "${input}"`)

@@ -594,3 +594,15 @@ so a future guard change can't corrupt the "which plan fits" verdict (defense in
   `--format auto`. **Fixed before merge** (review-gate HIGH): `SlimRequest.serialFormats` — the folder runner
   searches each file's formats serially (the file pool already fills the cores), so peak memory stays one
   raster per in-flight file exactly as before; the concurrent win is kept for the standalone/server slim.
+
+**First code scan (CodeQL default setup, on since 2026-12-09).** Six alerts on `main`. Fixed in-phase:
+`parseSize` in `@onadiet/core` matched a pattern with a whitespace run on both sides of the optional unit, so an
+invalid size padded with spaces took quadratic time (100,000 spaces, about 8 seconds); it now trims and matches a
+pattern no two quantifiers can share, with a test that a padded input is refused in linear time. **Deferred:**
+
+- _minor_ · `scripts/site/html.mjs` (four alerts: a script-tag filter and multi-character sanitization). Site tooling,
+  run only on this repository's own pages and never published; fix each or dismiss it with its reason. → the next
+  site-tooling change.
+- _nit_ · `scripts/verify-published.mjs` builds the registry URL with `name.replace('/', '%2f')`, flagged as
+  incomplete sanitization. A package name holds at most one slash and the names come from the repository's own list,
+  so nothing reaches it; `replaceAll` would say so plainly. → the next release-script change.

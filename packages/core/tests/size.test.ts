@@ -23,6 +23,21 @@ describe('parseSize', () => {
     expect(() => parseSize('abc')).toThrowError(OnadietError)
     expect(() => parseSize('5zb')).toThrowError(/Unknown size unit/)
   })
+
+  it('accepts any surrounding or inner whitespace, including tabs and newlines', () => {
+    expect(parseSize('\t2.5 MiB\n')).toBe(2_621_440)
+    expect(parseSize('5\tmb')).toBe(5_000_000)
+    expect(parseSize(' 1024 ')).toBe(1024)
+  })
+
+  it('refuses a whitespace-padded invalid input in linear time, not quadratic', () => {
+    // A pattern with two whitespace runs either side of an optional unit can split the same spaces many ways;
+    // on this input that took seconds. Linear parsing refuses it in well under a millisecond.
+    const padded = '1' + ' '.repeat(100_000) + '!'
+    const started = performance.now()
+    expect(() => parseSize(padded)).toThrowError(/Not a valid size/)
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
 })
 
 describe('formatBytes', () => {

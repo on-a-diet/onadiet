@@ -53,6 +53,9 @@ frozen history up to 0.1.1; new entries go here.
 - **`@onadiet/svg`, `onadiet`:** the `source-map-js` that svgo reaches through `csso` and `css-tree` moves from
   1.2.1 to 1.3.0, which fixes GHSA-68fv-2mgg-jv7q (high: an event-loop denial of service through indexed
   source-map section offsets).
+- **`@onadiet/core`, `onadiet`:** `parseSize` no longer takes quadratic time on an invalid size padded with a long
+  run of whitespace, where 100,000 spaces took about 8 seconds; it now parses in linear time, and every valid size
+  parses as before. A program that passed untrusted text to `parseSize` could be stalled by such input.
 
 ## [0.1.1] — 2026-07-21
 
