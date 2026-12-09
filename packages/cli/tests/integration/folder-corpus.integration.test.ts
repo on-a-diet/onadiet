@@ -1,5 +1,5 @@
 /**
- * FOLDER GOLDEN CORPUS (v0.3 sub-phase 3) — the fan-out proven end-to-end on a real filesystem.
+ * FOLDER GOLDEN CORPUS — the fan-out proven end-to-end on a real filesystem.
  *
  * The unit suites drive `runFolder` with an in-memory fake; this one builds a mixed tree of REAL files
  * (jpeg / png / svg / pdf + a SIGNED pdf + unknown files + nested dirs + an empty dir) in a real temp dir,

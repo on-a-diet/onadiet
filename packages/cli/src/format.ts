@@ -54,7 +54,7 @@ export function formatSlim(
     if (opts.json) {
       return stringify({
         ok: false,
-        action: 'slim',
+        action: opts.dryRun ? 'plan' : 'slim',
         file,
         reason: outcome.reason,
         detail: outcome.detail,
@@ -66,7 +66,7 @@ export function formatSlim(
     if (opts.json) {
       return stringify({
         ok: true,
-        action: 'slim',
+        action: opts.dryRun ? 'plan' : 'slim',
         file,
         keptOriginal: true,
         method: outcome.method,

@@ -297,7 +297,7 @@ describe('runFolder — parallel fan-out', () => {
   })
 
   it('re-reads a copy-through original at commit and writes it byte-for-byte', async () => {
-    // copy-through bytes are NOT buffered from phase 1 — they're re-read at commit (bounded memory).
+    // copy-through bytes are NOT buffered by the decide phase — they're re-read at commit (bounded memory).
     const ports = makePorts({
       children: { '/in': [entry('readme.md', 'file')] },
       contents: { '/in/readme.md': bytes('# hello world') },

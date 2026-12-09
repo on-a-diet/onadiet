@@ -27,7 +27,7 @@ describe('parseArgs', () => {
     expect(parseArgs(['a.pdf', '--out', '--json']).kind).toBe('usage-error')
   })
 
-  it('parses the folder budgets --to-each and --max-total (sub-phase 2)', () => {
+  it('parses the folder budgets --to-each and --max-total', () => {
     const each = parseArgs(['pics', '--to-each', '500kb'])
     expect(each.kind).toBe('run')
     if (each.kind === 'run') expect(each.options.toEach).toBe(500_000)

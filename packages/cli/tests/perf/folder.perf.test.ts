@@ -1,10 +1,10 @@
 /**
- * FOLDER PERF HARNESS (v0.4 P4) — LOCAL/manual `pnpm run test:perf`, NOT in CI.
+ * FOLDER PERF HARNESS — LOCAL/manual `pnpm run test:perf`, NOT in CI.
  *
- * Measures the two folder-mode numbers the performance pillar ([docs/08-PERFORMANCE.md]) promises, driving
+ * Measures the two folder-mode numbers the performance guide (docs/guide/performance.md) promises, driving
  * the real `diet ./dir` end-to-end (`run` + `nodePorts` + real adapters) over a temp-filesystem tree:
  *   1. throughput — sequential (`--concurrency 1`) vs the default parallel fan-out (a ~2.9× win here);
- *   2. bounded memory — peak process RSS stays ~flat as the tree size doubles (the P1 stream-to-disk claim:
+ *   2. bounded memory — peak process RSS stays ~flat as the tree size doubles (the stream-to-disk claim:
  *      peak ≈ concurrency, not tree size), rather than growing with the file count.
  *
  * Absolute numbers are machine-dependent, so this asserts only ROBUST invariants — parallel beats sequential,
@@ -144,7 +144,7 @@ describe('folder perf — throughput (sequential vs parallel) + bounded memory',
     // Honest about what this is: peak RSS is PROCESS-WIDE and sticky (the allocator rarely returns freed
     // pages), and parLarge runs after parSmall in the same process, so this is a COARSE guard against a gross
     // regression to unbounded buffering (peak scaling with file count) — not a precise per-run working-set
-    // delta. The bounded-memory GUARANTEE is the P1 stream-to-disk design + the byte-identical determinism
+    // delta. The bounded-memory GUARANTEE is the stream-to-disk design + the byte-identical determinism
     // test above; this number only corroborates it. Generous 1.5× ceiling absorbs native-heap/GC noise while
     // still tripping if peak grew tree-size-proportionally.
     expect(parLarge.sample.peakRssBytes).toBeLessThan(parSmall.sample.peakRssBytes * 1.5)

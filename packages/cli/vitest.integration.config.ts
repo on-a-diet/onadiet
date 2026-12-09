@@ -1,7 +1,7 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 
-// Folder golden-corpus integration suite (v0.3 sub-phase 3): builds a mixed tree of REAL files (jpeg/png/
-// svg/pdf + a signed pdf + unknowns + nested dirs) on a real temp filesystem, then drives `diet ./dir`
+// Folder golden-corpus integration suite: builds a mixed tree of REAL files (jpeg/png/svg/pdf
+// + a signed pdf + unknowns + nested dirs) on a real temp filesystem, then drives `diet ./dir`
 // end-to-end through the actual CLI (`run` + `nodePorts`) and the real adapters — proving the fan-out,
 // structure preservation, copy-through, budgets, and determinism on real bytes. Slower than the unit suite
 // (real sharp/pdf-lib encodes to build the corpus + real slims across the tree), so it's its own task —

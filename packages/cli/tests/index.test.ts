@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import sharp from 'sharp'
 import { COMMANDS, run, type CliPorts } from '../src/index'
-import { exitForCode } from '../src/run' // internal — deterministic exit-code mapping
+import { PLANS_GENTLEST_FIRST, exitForCode } from '../src/run' // internal — not exported from the package
 
 /**
  * In-memory ports: reads from a fixed file map, records atomic writes. The map's `/`-separated keys also
@@ -321,6 +321,7 @@ describe('diet CLI — file commands', () => {
     const ports = fakePorts({ 'a.pdf': await imagePdf() })
     const res = await run(['a.pdf', '--out', '.', '--plan', 'crash'], ports)
     expect(res.code).toBe(4)
+    expect(res.output).toMatch(/never writes over its input/)
     expect(ports.written.size).toBe(0)
   })
 
@@ -399,6 +400,22 @@ describe('diet CLI — folder mode', () => {
    * plans (cleanse lossless > balanced > … ). Deterministic (a seeded LCG, no Math.random) so the corpus is
    * stable across runs — lets a test MEASURE each plan's total and pin an exact interior rung.
    */
+  /** A smooth, high-quality JPEG: gentle re-encodes hold a strict floor on it and still save bytes. */
+  async function smoothJpeg(w = 320, h = 320): Promise<Uint8Array> {
+    const raw = Buffer.alloc(w * h * 3)
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const i = (y * w + x) * 3
+        raw[i] = Math.round((x * 255) / (w - 1))
+        raw[i + 1] = Math.round((y * 255) / (h - 1))
+        raw[i + 2] = Math.round(((x + y) * 255) / (w + h - 2))
+      }
+    }
+    return sharp(raw, { raw: { width: w, height: h, channels: 3 } })
+      .jpeg({ quality: 100 })
+      .toBuffer()
+  }
+
   async function noisyJpeg(w = 320, h = 320): Promise<Uint8Array> {
     const raw = Buffer.alloc(w * h * 3)
     let s = 0x1234_5678 // fixed seed → deterministic noise
@@ -746,7 +763,7 @@ describe('diet CLI — folder mode', () => {
 
   it('--to-total: pins the exact gentlest plan that fits (an interior rung, not just "not cleanse")', async () => {
     // MEASURE each plan's whole-folder total (a per-plan dry-run == exactly what the sweep sees), then set
-    // the budget to the 'balanced' total so the only gentler plan (cleanse) is excluded and 'balanced' is
+    // the budget to the 'balanced' total so the gentler plans (cleanse, lowcarb) don't fit and 'balanced' is
     // the gentlest that fits. Proves the sweep selects an interior rung by an exact budget, not just steps
     // off cleanse.
     const jpeg = await noisyJpeg()
@@ -756,11 +773,13 @@ describe('diet CLI — folder mode', () => {
       return JSON.parse(r.output).totals.outputBytes
     }
     const cleanseTotal = await totalFor('cleanse')
+    const lowcarbTotal = await totalFor('lowcarb')
     const balancedTotal = await totalFor('balanced')
-    // Premise: a lossy re-encode (balanced) beats lossless (cleanse). If this ever fails, the corpus — not
+    // Premise: a lossy re-encode (balanced) beats both gentler plans. If this ever fails, the corpus — not
     // the sweep — needs adjusting; fail loudly here rather than pass on a degenerate gradient.
     expect(cleanseTotal).toBeGreaterThan(balancedTotal)
-    const budget = balancedTotal // exactly balanced's footprint: cleanse won't fit, balanced will
+    expect(lowcarbTotal).toBeGreaterThan(balancedTotal)
+    const budget = balancedTotal // exactly balanced's footprint: cleanse and lowcarb won't fit, balanced will
     const ports = fakePorts({ 'in/a.jpg': jpeg })
     const res = await run(['in', '--to-total', String(budget), '--out', 'out', '--json'], ports)
     expect(res.code).toBe(0)
@@ -768,6 +787,36 @@ describe('diet CLI — folder mode', () => {
     expect(m.fit).toBe(true)
     expect(m.plan).toBe('balanced') // the exact interior rung — gentlest that fits
     expect(m.totals.outputBytes).toBeLessThanOrEqual(budget)
+  })
+
+  it('--to-total: applies lowcarb, not balanced, when the stricter lowcarb already fits', async () => {
+    // lowcarb (floor 0.96) is gentler than balanced (0.90), though DIET_PLANS lists balanced first. Set the
+    // budget to lowcarb's total: balanced fits too, so a sweep in DIET_PLANS order would wrongly pick it.
+    const jpeg = await smoothJpeg()
+    const measure = fakePorts({ 'in/a.jpg': jpeg })
+    const totalFor = async (plan: string): Promise<number> => {
+      const r = await run(['plan', 'in', '--plan', plan, '--json'], measure)
+      return JSON.parse(r.output).totals.outputBytes
+    }
+    const cleanseTotal = await totalFor('cleanse')
+    const lowcarbTotal = await totalFor('lowcarb')
+    const balancedTotal = await totalFor('balanced')
+    // Premises that make this test discriminate: lowcarb really slims, and balanced also fits the budget.
+    expect(lowcarbTotal).toBeLessThan(cleanseTotal)
+    expect(balancedTotal).toBeLessThanOrEqual(lowcarbTotal)
+    const ports = fakePorts({ 'in/a.jpg': jpeg })
+    const res = await run(
+      ['in', '--to-total', String(lowcarbTotal), '--out', 'out', '--json'],
+      ports,
+    )
+    expect(res.code).toBe(0)
+    const m = JSON.parse(res.output)
+    expect(m).toMatchObject({ fit: true, plan: 'lowcarb' })
+    expect(m.totals.outputBytes).toBeLessThanOrEqual(lowcarbTotal)
+  })
+
+  it('orders the budget sweep by quality floor, gentlest first', () => {
+    expect(PLANS_GENTLEST_FIRST).toEqual(['cleanse', 'lowcarb', 'balanced', 'keto', 'crash'])
   })
 
   it('--to-total: a TOCTOU tree growth after the sweep is reported as overran (exit 1), not a false fit', async () => {

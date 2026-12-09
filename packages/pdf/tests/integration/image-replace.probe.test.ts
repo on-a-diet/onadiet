@@ -1,12 +1,12 @@
 /**
- * CAPABILITY PROBE (v0.1 step 2) — the one real unknown behind the whole PDF adapter:
+ * CAPABILITY PROBE — the one real unknown behind the whole PDF adapter:
  * can pdf-lib **replace an existing image XObject in place** with a smaller re-encoded JPEG and
  * re-serialize a still-valid, smaller PDF?
  *
  * A real, self-contained test: it builds a PDF with a large embedded JPEG, swaps that image for a
  * downscaled/lower-quality one via sharp, and asserts the output is both smaller and re-parseable with the
  * same page count. If this holds, the extract→re-encode→re-embed plan is viable on a 100%-permissive stack;
- * if it ever breaks, the adapter's core assumption broke. (This is the pattern `slim` builds on in step 3.)
+ * if it ever breaks, the adapter's core assumption broke. (This is the pattern `slim` builds on.)
  */
 import { describe, expect, it } from 'vitest'
 import { PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib'

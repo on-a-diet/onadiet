@@ -6,6 +6,7 @@ import {
   PDFArray,
   PDFDict,
   PDFName,
+  PDFNull,
   PDFNumber,
   PDFRawStream,
   type PDFDocument,
@@ -21,9 +22,9 @@ export interface PdfImage {
   readonly width: number
   readonly height: number
   /**
-   * Safe to re-encode in v0.1: a plain DCTDecode (JPEG) image in a Device gray/RGB colorspace with no
-   * soft-mask, color-key mask, or `/Decode` remap. Anything else is left untouched — re-encoding it would
-   * risk silent corruption (lost transparency, inverted colors, colorspace shift).
+   * Safe to re-encode: a single-filter DCTDecode (JPEG) image in a Device gray/RGB colorspace with no
+   * decode parameters, soft-mask, color-key mask, or `/Decode` remap. Anything else is left untouched —
+   * re-encoding it would risk silent corruption (lost transparency, inverted colors, colorspace shift).
    */
   readonly slimmable: boolean
 }
@@ -116,13 +117,14 @@ function numberEntry(stream: PDFRawStream, key: string): number {
 }
 
 /**
- * True only for images we can faithfully round-trip in v0.1: a single-filter DCTDecode stream, a Device
- * gray/RGB colorspace, and no soft-mask / color-key mask / `/Decode` remap. Chained filters, ICCBased/
- * Indexed/CMYK/Separation colorspaces, and masked or decode-remapped images are all excluded.
+ * True only for images we can faithfully round-trip: a single-filter DCTDecode stream with no decode
+ * parameters, a Device gray/RGB colorspace, and no soft-mask / color-key mask / `/Decode` remap. Chained
+ * filters, ICCBased/Indexed/CMYK/Separation colorspaces, and masked or decode-remapped images are all excluded.
  */
 function isSimplySlimmable(stream: PDFRawStream): boolean {
   const dict = stream.dict
-  if (dict.lookup(PDFName.of('Filter')) !== PDFName.of('DCTDecode')) return false
+  if (!isSingleDctFilter(dict.lookup(PDFName.of('Filter')))) return false
+  if (!hasNoDecodeParms(dict.lookup(PDFName.of('DecodeParms')))) return false
   const cs = dict.lookup(PDFName.of('ColorSpace'))
   if (cs !== PDFName.of('DeviceRGB') && cs !== PDFName.of('DeviceGray')) return false
   return (
@@ -130,4 +132,24 @@ function isSimplySlimmable(stream: PDFRawStream): boolean {
     dict.lookup(PDFName.of('Mask')) === undefined &&
     dict.lookup(PDFName.of('Decode')) === undefined
   )
+}
+
+/**
+ * One JPEG filter, in either form the PDF spec allows: the name `/DCTDecode`, or a one-element array
+ * `[ /DCTDecode ]` (many PDF producers write the array form). A longer array is a filter chain — not handled.
+ */
+function isSingleDctFilter(filter: unknown): boolean {
+  const dct = PDFName.of('DCTDecode')
+  if (filter === dct) return true
+  return filter instanceof PDFArray && filter.size() === 1 && filter.lookup(0) === dct
+}
+
+/**
+ * No decode parameters: the entry is absent, `null`, or the one-element array `[ null ]` that pairs with an
+ * array-form filter. A real parameters dictionary (for example `/ColorTransform`) changes how a viewer
+ * decodes the JPEG, and the codec would not honour it, so such images are left untouched.
+ */
+function hasNoDecodeParms(parms: unknown): boolean {
+  if (parms === undefined || parms === PDFNull) return true
+  return parms instanceof PDFArray && parms.size() === 1 && parms.lookup(0) === PDFNull
 }

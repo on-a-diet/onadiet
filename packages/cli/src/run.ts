@@ -1,7 +1,7 @@
 /**
  * `run(argv, ports)` — parse, dispatch to the engine, write output, pick an exit code. All filesystem
  * contact goes through injected {@link CliPorts}, so this is fully testable with in-memory fakes; the bin
- * supplies {@link nodePorts}. Exit codes follow docs/03-CLI.md.
+ * supplies {@link nodePorts}. The exit codes are the ones listed in docs/guide/cli.md.
  */
 import { availableParallelism } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
@@ -10,6 +10,8 @@ import {
   OnadietError,
   checkFolder,
   includeExclude,
+  provisionalFloor,
+  resolvePlan,
   weighFolder,
   type DietPlan,
   type FolderManifest,
@@ -216,7 +218,10 @@ async function runCommand(
   if (resolve(outPath) === resolve(file) || (await ports.sameFile(file, outPath))) {
     return {
       code: 4,
-      output: err('refusing to overwrite the original (in-place is not in v0.1)', options.json),
+      output: err(
+        'refusing to overwrite the original: onadiet never writes over its input (pick another --out)',
+        options.json,
+      ),
     }
   }
   try {
@@ -338,7 +343,8 @@ function requestFor(
   signal?: AbortSignal,
   // Folder callers pass `true`: the folder pool already parallelizes across files, so a multi-format slim
   // must search formats serially — otherwise `--plan keto|crash` / `--format auto` on a big tree would run
-  // (files × formats) raster pipelines at once and blow the pool's ~concurrency memory bound (P1).
+  // (files × formats) raster pipelines at once and blow the pool's memory bound of about one raster per
+  // in-flight file.
   serialFormats = false,
 ): SlimRequest {
   return {
@@ -400,6 +406,15 @@ function aborted(signal?: AbortSignal): boolean {
 }
 
 /**
+ * Every plan, gentlest first: highest quality floor first (`cleanse`, `lowcarb`, `balanced`, `keto`, `crash`).
+ * Derived from the floors rather than from `DIET_PLANS`, whose order lists the default second, so the budget
+ * sweep's "first plan that fits is the gentlest" can't drift from the plans themselves.
+ */
+export const PLANS_GENTLEST_FIRST: readonly DietPlan[] = [...DIET_PLANS].sort(
+  (a, b) => provisionalFloor(resolvePlan(b)) - provisionalFloor(resolvePlan(a)),
+)
+
+/**
  * `--to-total` — the uniform-quality whole-folder budget, realized as a plan-sweep. Slim the whole tree at
  * each plan gentlest→aggressive (dry-run, so nothing is written yet); the **gentlest plan whose whole-folder
  * total fits the budget wins** (that's the highest quality that fits), then it's applied for real. If even
@@ -424,8 +439,8 @@ async function runFolderBudget(
   // gut the sweep. (Formatting/output still reads the untouched `options`.)
   const searchOptions: Options = options.fast ? { ...options, fast: false } : options
   try {
-    for (const plan of DIET_PLANS) {
-      // Dry-run each plan to measure its whole-folder total without writing. Plans are gentlest→aggressive,
+    for (const plan of PLANS_GENTLEST_FIRST) {
+      // Dry-run each plan to measure its whole-folder total without writing. Plans run gentlest→aggressive,
       // so the FIRST that fits is the gentlest (= highest quality) that fits — no monotonicity assumption.
       const m = await runFolder(
         ports,
@@ -505,7 +520,7 @@ async function runFolderBudget(
 /**
  * Default folder concurrency: scale with cores but leave one free, and cap at 8 — since each in-flight file
  * can hold a full raster decode, an uncapped default on a many-core box would risk OOM. Users raise it with
- * `--concurrency <n>` when they have the memory. See docs/08-PERFORMANCE.
+ * `--concurrency <n>` when they have the memory. See docs/guide/performance.md.
  */
 function defaultConcurrency(): number {
   return Math.max(1, Math.min(availableParallelism() - 1, 8))

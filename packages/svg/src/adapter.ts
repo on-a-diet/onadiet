@@ -12,6 +12,7 @@ import type {
   DietPlan,
   FormatAdapter,
   OnadietErrorCode,
+  PlanSpec,
   SlimRequest,
   SlimResult,
   Weight,
@@ -96,7 +97,18 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
   if (!looksLikeSvg(input)) {
     return fail('UNSUPPORTED_INPUT', 'Not an SVG (expected an <svg> root element).')
   }
-  const spec = resolvePlan(request.plan)
+  // An unknown plan comes back as a failure result like every other problem: `slim` never throws.
+  let spec: PlanSpec
+  try {
+    spec = resolvePlan(request.plan)
+  } catch (error) {
+    return errorToFail(error, 'Could not resolve the plan')
+  }
+  // Same rule and message as core's searchSize, which the raster adapters reach: SVG has no size search.
+  const { targetBytes } = request
+  if (targetBytes !== undefined && (!Number.isFinite(targetBytes) || targetBytes <= 0)) {
+    return fail('INVALID_SIZE', `targetBytes must be a positive number, got ${targetBytes}`)
+  }
 
   // Already small enough? Keep the original untouched (never rewrite for nothing).
   if (request.targetBytes !== undefined && input.length <= request.targetBytes) {
@@ -122,9 +134,7 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     throwIfAborted(request.signal) // svgo is one fast pass, but honour cancellation before spending it
     output = encoder.encode(optimizeSvg(svgText, spec.plan))
   } catch (error) {
-    if (error instanceof OnadietError) return fail(error.code, error.message)
-    const message = error instanceof Error ? error.message : String(error)
-    return fail('UNSUPPORTED_INPUT', `Could not optimize SVG: ${message}`)
+    return errorToFail(error, 'Could not optimize SVG')
   }
 
   // Never write a bigger file — an already-minified SVG can't be beaten; keep it.
@@ -160,6 +170,13 @@ function describe(plan: DietPlan): string {
   if (plan === 'cleanse')
     return 'svgo cleanse (rendering-identical: cruft removed, geometry untouched)'
   return `svgo ${plan}`
+}
+
+/** A typed error keeps its code; anything else is reported as unsupported input, with `context` in front. */
+function errorToFail(error: unknown, context: string): SlimResult {
+  if (error instanceof OnadietError) return fail(error.code, error.message)
+  const message = error instanceof Error ? error.message : String(error)
+  return fail('UNSUPPORTED_INPUT', `${context}: ${message}`)
 }
 
 function fail(reason: OnadietErrorCode, detail: string): SlimResult {

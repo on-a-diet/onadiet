@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName } from 'pdf-lib'
 import sharp from 'sharp'
 import type { DietPlan } from '@onadiet/core'
 import { pdfAdapter } from '../src/index'
@@ -7,6 +7,7 @@ import { findImages } from '../src/pdf-images'
 import {
   bigJpeg,
   grayJpeg,
+  makePdfWithArrayFilterImage,
   makePdfWithImage,
   makePdfWithImages,
   makePdfWithSMaskedImage,
@@ -164,11 +165,30 @@ describe('pdfAdapter.slim — honest non-success', () => {
     if (result.outcome.ok) expect(result.outcome.keptOriginal).toBe(true)
   })
 
-  it('keeps a text-only PDF (nothing to slim) in plan-only mode', async () => {
+  it('keeps a text-only PDF in plan-only mode and says it has no images it can re-encode', async () => {
     const result = await pdfAdapter.slim(await makeTextPdf(), { plan: 'balanced' })
     expect(result.outcome.ok).toBe(true)
     expect(result.output).toBeNull()
-    if (result.outcome.ok) expect(result.outcome.keptOriginal).toBe(true)
+    if (result.outcome.ok) {
+      expect(result.outcome.keptOriginal).toBe(true)
+      expect(result.outcome.method).toBe('kept original (no images it can safely re-encode)')
+    }
+  })
+
+  it('says when it tried the images but could not make them smaller', async () => {
+    // A JPEG already crushed to quality 10: lowcarb's gentle re-encodes only come out bigger.
+    const input = await makePdfWithImage(await bigJpeg(400, 400, 10))
+    // Control: the image IS eligible, so this exercises the "tried and couldn't" path, not "no images".
+    expect(findImages(await PDFDocument.load(input))[0]?.slimmable).toBe(true)
+    const result = await pdfAdapter.slim(input, { plan: 'lowcarb' })
+    expect(result.outcome.ok).toBe(true)
+    expect(result.output).toBeNull()
+    if (result.outcome.ok) {
+      expect(result.outcome.keptOriginal).toBe(true)
+      expect(result.outcome.method).toBe(
+        "kept original (couldn't make the existing images smaller within the plan's settings)",
+      )
+    }
   })
 
   it('is infeasible for a target on a PDF with no slimmable images', async () => {
@@ -181,10 +201,29 @@ describe('pdfAdapter.slim — honest non-success', () => {
   it('skips an image with a soft mask rather than corrupting its transparency', async () => {
     const input = await makePdfWithSMaskedImage(await photoJpeg(800, 800))
     const result = await pdfAdapter.slim(input, { plan: 'crash' })
-    // The only image carries an /SMask → not slimmable → nothing to slim → original kept untouched.
+    // The only image carries an /SMask → not slimmable → original kept untouched.
     expect(result.outcome.ok).toBe(true)
     expect(result.output).toBeNull()
-    if (result.outcome.ok) expect(result.outcome.keptOriginal).toBe(true)
+    if (result.outcome.ok) {
+      expect(result.outcome.keptOriginal).toBe(true)
+      expect(result.outcome.method).toBe('kept original (no images it can safely re-encode)')
+    }
+  })
+
+  it('slims a JPEG written with the array filter form [ /DCTDecode ]', async () => {
+    // Many producers (bank statements, generated reports) write a single filter as a one-element array;
+    // it is the same JPEG and must be slimmed like the bare /DCTDecode form.
+    const input = await makePdfWithArrayFilterImage(await photoJpeg(900, 900))
+    const result = await pdfAdapter.slim(input, { plan: 'balanced' })
+    expect(result.outcome.ok).toBe(true)
+    if (result.outcome.ok) expect(result.outcome.keptOriginal).toBe(false)
+    expect(result.output).not.toBeNull()
+    const output = result.output as Uint8Array
+    expect(output.length).toBeLessThan(input.length)
+    // The re-embedded image is a plain single-filter JPEG with no leftover decode parameters.
+    const image = findImages(await PDFDocument.load(output))[0]
+    expect(image?.stream.dict.lookup(PDFName.of('Filter'))).toBe(PDFName.of('DCTDecode'))
+    expect(image?.stream.dict.lookup(PDFName.of('DecodeParms'))).toBeUndefined()
   })
 
   it('reports a receipt method describing what was done', async () => {
