@@ -10,6 +10,8 @@ import {
   OnadietError,
   checkFolder,
   includeExclude,
+  provisionalFloor,
+  resolvePlan,
   weighFolder,
   type DietPlan,
   type FolderManifest,
@@ -400,6 +402,15 @@ function aborted(signal?: AbortSignal): boolean {
 }
 
 /**
+ * Every plan, gentlest first: highest quality floor first (`cleanse`, `lowcarb`, `balanced`, `keto`, `crash`).
+ * Derived from the floors rather than from `DIET_PLANS`, whose order lists the default second, so the budget
+ * sweep's "first plan that fits is the gentlest" can't drift from the plans themselves.
+ */
+export const PLANS_GENTLEST_FIRST: readonly DietPlan[] = [...DIET_PLANS].sort(
+  (a, b) => provisionalFloor(resolvePlan(b)) - provisionalFloor(resolvePlan(a)),
+)
+
+/**
  * `--to-total` — the uniform-quality whole-folder budget, realized as a plan-sweep. Slim the whole tree at
  * each plan gentlest→aggressive (dry-run, so nothing is written yet); the **gentlest plan whose whole-folder
  * total fits the budget wins** (that's the highest quality that fits), then it's applied for real. If even
@@ -424,8 +435,8 @@ async function runFolderBudget(
   // gut the sweep. (Formatting/output still reads the untouched `options`.)
   const searchOptions: Options = options.fast ? { ...options, fast: false } : options
   try {
-    for (const plan of DIET_PLANS) {
-      // Dry-run each plan to measure its whole-folder total without writing. Plans are gentlest→aggressive,
+    for (const plan of PLANS_GENTLEST_FIRST) {
+      // Dry-run each plan to measure its whole-folder total without writing. Plans run gentlest→aggressive,
       // so the FIRST that fits is the gentlest (= highest quality) that fits — no monotonicity assumption.
       const m = await runFolder(
         ports,
