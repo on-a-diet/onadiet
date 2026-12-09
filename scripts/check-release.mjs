@@ -36,7 +36,10 @@
  *      manifest declares fails the same way. `pnpm changeset` hides private packages from its menu, but a
  *      hand-written or generated changeset does not, so this checks every one.
  *
- *   5. THE TAG DISAGREES WITH THE TREE (--tag, offline). A `vX.Y.Z` tag may be released only when every
+ *   5. THE CHANGESETS GROUP DOES NOT MATCH THE PUBLISHED SET (offline). `.changeset/config.json` must hold
+ *      one `fixed` group that, with globs expanded, is exactly `PUBLISHED_PACKAGES`, and an empty `ignore`.
+ *
+ *   6. THE TAG DISAGREES WITH THE TREE (--tag, offline). A `vX.Y.Z` tag may be released only when every
  *      publishable manifest is at X.Y.Z, no changeset note is left pending (the version bump consumes them),
  *      and the root CHANGELOG.md has a non-empty section for X.Y.Z (it becomes the Release's notes). The
  *      release workflow's `verify` job runs it on the tag, before anything is packed or published.
@@ -116,7 +119,7 @@ export function comparePackages(listed, manifests) {
 
 /**
  * Classify a GitHub environments API result. FAILS CLOSED: only a 200 carrying a required-reviewers rule and a
- * custom deployment policy that admits the version-tag pattern is "fine". "Could not check" is never read as
+ * custom deployment policy of exactly one entry, the version-tag pattern, is "fine". "Could not check" is never read as
  * "the gate is there".
  *
  * `policies` is the `branch_policies` array of the environment's deployment-branch-policies listing
@@ -189,14 +192,101 @@ export function evaluateEnvironment({ status, body, slug, repoExists, policies }
           `named \`${TAG_PATTERN}\`, so a version tag's publish would be refused by GitHub. ${advice}`,
       )
     }
-    const open = policies.filter((p) => /^\*+$/.test(p.name))
-    if (open.length > 0) {
+    // EXACTLY one entry: any other branch or tag pattern is a second way to get a publish approved from a ref
+    // that is not a version tag (a `main` entry, a looser `v*` tag entry, a wildcard).
+    const extra = policies.filter((p) => !(p.type === 'tag' && p.name === TAG_PATTERN))
+    if (extra.length > 0) {
+      const wildcard = extra.some((p) => /^\*+$/.test(p.name))
       problems.push(
-        `${slug}'s \`${ENVIRONMENT}\` environment admits \`${open.map((p) => p.name).join('`, `')}\`, ` +
-          'a pattern that matches every ref, so any branch or tag could be approved for a publish. ' +
-          advice,
+        `${slug}'s \`${ENVIRONMENT}\` environment admits more than the version tag: ` +
+          `${extra.map((p) => `${p.type} \`${p.name}\``).join(', ')}` +
+          (wildcard ? ', a pattern that matches every ref' : '') +
+          `. The policy must hold exactly one entry, the \`tag\` pattern \`${TAG_PATTERN}\`, so no other ` +
+          `branch or tag can be approved for a publish. ${advice}`,
       )
     }
+  }
+  return problems
+}
+
+/**
+ * A Changesets `fixed` glob (`@scope/*`) as an anchored regular expression, or `null` for a pattern with
+ * glob syntax this check does not expand (`?`, `[]`, `{}`, `!`, `()`). `*` matches within one path segment.
+ */
+function globToRegExp(pattern) {
+  if (/[?[\]{}!()]/.test(pattern)) return null
+  const body = pattern
+    .split('*')
+    .map((part) => part.replace(/[.+^$|\\]/g, '\\$&'))
+    .join('[^/]*')
+  return new RegExp(`^${body}$`)
+}
+
+/**
+ * The Changesets configuration must make every published package one lockstep group.
+ *
+ * `config` is the parsed `.changeset/config.json` (`null` when it could not be read). The `fixed` entry must
+ * hold exactly ONE group, and that group, with its globs expanded against the publishable manifests, must be
+ * exactly `PUBLISHED_PACKAGES`: a package outside it versions on its own and the tag no longer matches the
+ * tree; a second group bumps part of the family on its own; a name that matches nothing is a silent no-op.
+ * `ignore` must be empty: an ignored package is skipped by `changeset version` and drifts out of lockstep.
+ */
+export function checkFixedGroup(config, listed, manifests) {
+  if (config === null || typeof config !== 'object') {
+    return [
+      '.changeset/config.json is missing or is not a JSON object, so nothing makes the packages one ' +
+        'fixed group.',
+    ]
+  }
+  const problems = []
+  const publishable = manifests.filter((m) => !m.private).map((m) => m.name)
+  const fixed = config.fixed
+  if (!Array.isArray(fixed) || fixed.length !== 1 || !Array.isArray(fixed[0])) {
+    const count = Array.isArray(fixed) ? fixed.length : 'no'
+    problems.push(
+      `.changeset/config.json must hold exactly ONE \`fixed\` group holding every published package, ` +
+        `but has ${count} group(s). Two groups bump part of the family on its own, so the tag stops ` +
+        'matching the tree.',
+    )
+  } else {
+    const members = new Set()
+    for (const entry of fixed[0]) {
+      const re = typeof entry === 'string' ? globToRegExp(entry) : null
+      if (re === null) {
+        problems.push(
+          `.changeset/config.json \`fixed\` entry ${JSON.stringify(entry)} is not a package name or a ` +
+            'pattern this check can expand (only `*` is understood). Use a name, or a `*` glob.',
+        )
+        continue
+      }
+      const hit = publishable.filter((n) => re.test(n))
+      if (hit.length === 0) {
+        problems.push(
+          `.changeset/config.json \`fixed\` entry \`${entry}\` matches no publishable package under packages/.`,
+        )
+      }
+      for (const n of hit) members.add(n)
+    }
+    for (const name of listed.filter((n) => !members.has(n))) {
+      problems.push(
+        `${name} is in PUBLISHED_PACKAGES but not in the \`fixed\` group of .changeset/config.json, so ` +
+          'Changesets would version it on its own and the family would leave lockstep.',
+      )
+    }
+    for (const name of [...members].filter((n) => !listed.includes(n))) {
+      problems.push(
+        `${name} is in the \`fixed\` group of .changeset/config.json but not in PUBLISHED_PACKAGES.`,
+      )
+    }
+  }
+  if (
+    config.ignore !== undefined &&
+    !(Array.isArray(config.ignore) && config.ignore.length === 0)
+  ) {
+    problems.push(
+      '.changeset/config.json `ignore` must be empty: an ignored package is skipped by `changeset ' +
+        'version`, so it drifts out of lockstep with the family.',
+    )
   }
   return problems
 }
@@ -434,6 +524,23 @@ async function main(argv, root) {
         "Valid JSON, invisible to prettier — and `description` is the text on the package's registry page, " +
         'so the mangling ships. Something re-serialised the manifest with ASCII-only output.',
     )
+  }
+
+  if (listed !== null) {
+    const configFile = join(root, '.changeset/config.json')
+    let config = null
+    try {
+      config = JSON.parse(readFileSync(configFile, 'utf8'))
+    } catch {
+      /* reported by checkFixedGroup as missing or unreadable */
+    }
+    const fixedProblems = checkFixedGroup(config, listed, readManifests(root))
+    problems.push(...fixedProblems)
+    if (fixedProblems.length === 0) {
+      ok(
+        '.changeset/config.json holds one fixed group, exactly PUBLISHED_PACKAGES, and ignores nothing',
+      )
+    }
   }
 
   const lockstep = checkLockstep(readManifests(root))

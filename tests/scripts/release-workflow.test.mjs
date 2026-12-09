@@ -459,6 +459,21 @@ describe('release workflow — ORDER IS LOAD-BEARING', () => {
 })
 
 describe('release workflow — supply chain', () => {
+  test('no job restores a dependency cache into the release build', () => {
+    // A tag run restores the default branch's cache, so a poisoned cache would reach the tarballs.
+    for (const [name, j] of Object.entries(wf.jobs)) {
+      for (const s of j.steps ?? []) {
+        if ((s.uses ?? '').startsWith('actions/setup-node')) {
+          assert.equal(s.with?.cache, undefined, `${name}: setup-node must not set \`cache\``)
+        }
+        assert.ok(
+          !(s.uses ?? '').startsWith('actions/cache'),
+          `${name}: actions/cache is not allowed`,
+        )
+      }
+    }
+  })
+
   test('every action in EVERY workflow is pinned to a full commit SHA', () => {
     // Every workflow, not just this one: a tag can be moved to point at new code, and the job that runs on
     // every pull request is exactly where that matters.

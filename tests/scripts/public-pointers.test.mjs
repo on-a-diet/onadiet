@@ -17,7 +17,8 @@ import { NEEDLES, loadExtraNeedles } from '../../scripts/verify-tarballs.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-// Files that must contain matches, because they define or prove the needles.
+// Files that must contain matches, because they define or prove the PUBLIC needles. They are exempt from those
+// only: the private needles still scan them, so a private name pasted into one is caught.
 const DEFINE_THE_NEEDLES = new Set([
   'scripts/verify-tarballs.mjs',
   'tests/scripts/release-gates.test.mjs',
@@ -35,21 +36,27 @@ const KNOWN = existsSync(join(ROOT, KNOWN_FILE))
 function trackedTextFiles() {
   return execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' })
     .split('\0')
-    .filter((f) => f && !DEFINE_THE_NEEDLES.has(f) && !GENERATED.has(f))
+    .filter((f) => f && !GENERATED.has(f))
     .map((f) => ({ f, text: readFileSync(join(ROOT, f), 'utf8') }))
     .filter(({ text }) => !text.includes('\u0000'))
 }
 
+/** The needles that apply to a file: all of them, except that the needle-defining files skip the public ones. */
+function needlesFor(file, extra) {
+  return DEFINE_THE_NEEDLES.has(file) ? extra : [...NEEDLES, ...extra]
+}
+
 test('no tracked file points somewhere the public cannot follow, or names something private', (t) => {
   const extra = loadExtraNeedles()
-  if (extra.length === 0)
-    t.diagnostic('no private needles supplied — employer and private-repo names unchecked')
+  if (extra.length === 0) t.diagnostic('no private needles supplied — private names unchecked')
   const known = new Set(KNOWN.map((k) => `${k.file}:${k.text}`))
   const seen = new Set()
   const hits = []
   for (const { f, text } of trackedTextFiles()) {
     text.split('\n').forEach((line, i) => {
-      const names = [...NEEDLES, ...extra].filter(({ re }) => re.test(line)).map(({ name }) => name)
+      const names = needlesFor(f, extra)
+        .filter(({ re }) => re.test(line))
+        .map(({ name }) => name)
       if (names.length === 0) return
       const key = `${f}:${line.trim()}`
       if (known.has(key)) return void seen.add(key)
@@ -63,4 +70,20 @@ test('no tracked file points somewhere the public cannot follow, or names someth
   )
   const stale = [...known].filter((k) => !seen.has(k))
   assert.deepEqual(stale, [], `remove these from ${KNOWN_FILE} — the line is gone or fixed`)
+})
+
+test('the needle-defining files skip the public needles but not the private ones', () => {
+  const publicLine = 'see ' + 'ADR' + ' 12' // an unresolvable citation, built in parts so this file carries none
+  const priv = [{ name: 'private needle', re: /zzz-private-name/i }]
+  for (const file of DEFINE_THE_NEEDLES) {
+    const hit = (line) => needlesFor(file, priv).filter(({ re }) => re.test(line))
+    assert.equal(
+      hit('a line with ZZZ-Private-Name in it').length,
+      1,
+      `${file}: private name missed`,
+    )
+    assert.equal(hit(publicLine).length, 0, `${file}: public needle should be exempt`)
+  }
+  // A look-alike: any other file is scanned with the public needles too.
+  assert.ok(needlesFor('README.md', priv).some(({ re }) => re.test(publicLine)))
 })

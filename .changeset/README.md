@@ -20,8 +20,9 @@ waiting for the next release.
 
 A pull request needs a note when it changes what a package ships: its source, its `README.md`, its licence, or the
 dependencies, `exports`, `files`, `bin`, `engines` or any other published field of its `package.json`. It needs none
-for tests, docs, the root configuration, CI, scripts, or a `package.json` edit that only touches `version`, `scripts`
-or `devDependencies`.
+for tests, docs, the root configuration, CI, the repository's own scripts, or a `package.json` edit that only touches
+`version` or `devDependencies`. A change to the `scripts` of a published `package.json` needs a note: its lifecycle
+scripts ship to users.
 
 1. Run `pnpm changeset`.
 2. Choose the bump: `patch` for a fix, `minor` for a feature, `major` for a breaking change (below 1.0, a breaking
@@ -44,13 +45,13 @@ of the library would use. Changesets generates no changelog and no per-package `
 
 `config.json` sets, and why:
 
-| Setting           | Value                                | Why                                                     |
-| ----------------- | ------------------------------------ | ------------------------------------------------------- |
-| `fixed`           | every published package, one group   | one version number for every package                    |
-| `access`          | `public`                             | the default, `restricted`, fails an unscoped package    |
-| `privatePackages` | `{ "version": false, "tag": false }` | a private workspace root is never versioned or tagged   |
-| `changelog`       | `false`                              | one curated root `CHANGELOG.md`; no generated changelog |
-| `commit`          | `false`                              | Changesets never commits for you                        |
+| Setting           | Value                                | Why                                                                                                                                                                          |
+| ----------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fixed`           | every published package, one group   | one version number for every package                                                                                                                                         |
+| `access`          | `public`                             | `changeset publish` is not used (`release.yml` publishes with `npm publish <file> --access public`); it stays so a future `changeset publish` cannot default to `restricted` |
+| `privatePackages` | `{ "version": false, "tag": false }` | a private workspace root is never versioned or tagged                                                                                                                        |
+| `changelog`       | `false`                              | one curated root `CHANGELOG.md`; no generated changelog                                                                                                                      |
+| `commit`          | `false`                              | Changesets never commits for you                                                                                                                                             |
 
 Nothing in this folder publishes, tags or opens a pull request. `changeset publish` is not used: a pushed version tag
 starts the release workflow, which publishes the packed tarballs.
