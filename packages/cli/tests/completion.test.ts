@@ -88,6 +88,13 @@ describe('generated scripts', () => {
     }
   })
 
+  it('zsh completes a file for -o and --output, the three values for --if-exists', () => {
+    const script = completionScript('zsh')
+    expect(script).toMatch(/'--output\[[^\]]*\]:file:_files'/)
+    expect(script).toMatch(/'-o\[[^\]]*\]:file:_files'/)
+    expect(script).toContain(':value:(replace rename stop)')
+  })
+
   it.skipIf(ZSH === undefined)('zsh script parses (zsh -n)', () => {
     const file = join(dir, '_diet')
     writeFileSync(file, completionScript('zsh'))
@@ -141,6 +148,20 @@ describe.skipIf(BASH === undefined)('bash completion, driven', () => {
     expect(bashComplete(['diet', 'check', '--max'])).toEqual(['--max', '--max-total'])
     expect(bashComplete(['diet', 'weigh', '--out'])).toEqual([])
     expect(bashComplete(['diet', 'check', '--ou'])).toEqual([])
+  })
+
+  it('completes the three --if-exists values, and files (not only directories) for -o', () => {
+    expect(bashComplete(['diet', '--if-exists', ''])).toEqual(['replace', 'rename', 'stop'])
+    expect(bashComplete(['diet', 'plan', 'a.pdf', '--if-exists', 're'])).toEqual([
+      'replace',
+      'rename',
+    ])
+    const work = join(dir, 'outputs')
+    mkdirSync(join(work, 'photos'), { recursive: true })
+    writeFileSync(join(work, 'report.pdf'), '')
+    expect(bashComplete(['diet', 'a.pdf', '-o', 'r'], work)).toEqual(['report.pdf'])
+    expect(bashComplete(['diet', 'a.pdf', '--output', 'p'], work)).toEqual(['photos'])
+    expect(bashComplete(['diet', 'a.pdf', '--out', 'r'], work)).toEqual([])
   })
 
   it('leaves sizes free', () => {
