@@ -216,7 +216,10 @@ async function runCommand(
   if (resolve(outPath) === resolve(file) || (await ports.sameFile(file, outPath))) {
     return {
       code: 4,
-      output: err('refusing to overwrite the original (in-place is not in v0.1)', options.json),
+      output: err(
+        'refusing to overwrite the original: onadiet never writes over its input (pick another --out)',
+        options.json,
+      ),
     }
   }
   try {

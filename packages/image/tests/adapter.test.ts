@@ -298,7 +298,7 @@ describe('slim — honest outcomes', () => {
     if (result.outcome.ok) expect(result.outcome.keptOriginal).toBe(true)
   })
 
-  it('cleanse is an honest lossless no-op in v0.2', async () => {
+  it('cleanse is an honest lossless no-op', async () => {
     const png = await gradientPng(200, 200)
     const planOnly = await imageAdapter.slim(png, { plan: 'cleanse' })
     expect(planOnly.outcome.ok).toBe(true)
@@ -308,6 +308,8 @@ describe('slim — honest outcomes', () => {
     const targeted = await imageAdapter.slim(png, { plan: 'cleanse', targetBytes: 100 })
     expect(targeted.outcome.ok).toBe(false)
     if (!targeted.outcome.ok) expect(targeted.outcome.reason).toBe('TARGET_INFEASIBLE')
+    // Receipts name no release: a milestone label reads as a version the user doesn't have.
+    expect(JSON.stringify([planOnly.outcome, targeted.outcome])).not.toMatch(/\bv\d+\.\d/)
   })
 
   it('rejects unsupported input', async () => {
