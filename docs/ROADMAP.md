@@ -21,8 +21,8 @@
 
 **Scaffold complete** — monorepo scaffolded, full gate green (`install → lint → format:check → typecheck →
 test → build → smoke`). Planning + branding done; product / vision / CLI / usage / messaging specced
-(see the [CLI guide](./guide/cli.md) and [getting started](./guide/getting-started.md)); franchise catalogued; original research
-preserved. Repo `on-a-diet/onadiet`.
+(see the [CLI guide](./guide/cli.md) and [getting started](./guide/getting-started.md)); franchise
+catalogued; original research preserved. Repo `on-a-diet/onadiet`.
 
 **v0.1 — the PDF wedge, DONE** (see the [PDF guide](./guide/pdf.md)). Steps 1 (pure `@onadiet/core`
 seams + dual-constraint SizeSearch) and 2 (`@onadiet/pdf`: capability probe + `detect`/`weigh` + sharp
@@ -139,8 +139,8 @@ fresh clone passes `install → lint → format:check → typecheck → test →
 
 The one killer command, done well. Exit criteria: `diet report.pdf --to 5mb` hits the target, holds the
 quality floor, never corrupts a signed/form PDF, keeps the original, and prints an honest receipt — proven
-on the golden corpus. **Full guide: [PDF](./guide/pdf.md)** (pipeline, seams, safety, size-search,
-plan semantics, corpus, build order).
+on the golden corpus. **Full guide: [PDF](./guide/pdf.md)** (pipeline, safety rules, the size search,
+the quality floor, plans, architecture and seams).
 
 - [x] `@onadiet/core`: detect · weigh · plan · slim · verify · report; the `FormatAdapter` /
       `QualityMetric` / `SizeSearch` seams + conformance suites.
@@ -160,8 +160,8 @@ plan semantics, corpus, build order).
 
 ## v0.2 — images & SVG (table-stakes)
 
-**Design spec: [the images guide](./guide/images.md)** (scope, permissive codec stack, the format-switch lever,
-photo/flat heuristic, plan semantics, CLI, corpus, build order). The codec stack (JPEG/PNG/WebP/**AVIF**) is
+**Guide: [images](./guide/images.md)** (supported formats, the format-switch lever, photo/flat detection,
+plans and the quality floor, CLI examples, measured results, SVG). The codec stack (JPEG/PNG/WebP/**AVIF**) is
 verified available + permissive in the pinned sharp; the SizeSearch kernel + SSIM metric are reused verbatim.
 
 - [x] `@onadiet/image` (sharp/libvips: JPEG/PNG/WebP/AVIF); content heuristic (photo vs flat) —
@@ -180,8 +180,8 @@ verified available + permissive in the pinned sharp; the SizeSearch kernel + SSI
 
 ## v0.3 — folders & budgets
 
-**Design spec: [the folders guide](./guide/folders.md)** (scope, pipeline, purity boundary, the flag family, the
-uniform-quality `--to-total` design, safety, manifest, corpus, build order). `diet ./folder` fans out over
+**Guide: [folders](./guide/folders.md)** (what folder mode does, the pipeline, the target flag family, the
+uniform-quality `--to-total` budget, safety rules, the manifest). `diet ./folder` fans out over
 the shipped per-file adapters (pdf/image/svg) into a structure-preserved output tree. Decisions locked:
 `--to-total` realizes the **uniform-quality** budget as a **plan-sweep** (apply the gentlest plan whose
 whole-folder total fits; a finer per-file `searchSize` allocation is a later refinement); **staged** so
