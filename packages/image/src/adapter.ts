@@ -170,10 +170,15 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
       try {
         return { lever, result: await searchSize([lever.lever], 0, ladder, constraints) }
       } catch (error) {
-        // A cancellation must NOT be mistaken for a codec that can't encode this input — re-throw it so the
-        // outer catch maps it to an honest ABORTED (otherwise every format's search re-aborts and gets
-        // swallowed → a misleading "no format could encode this image").
-        if (error instanceof OnadietError && error.code === 'ABORTED') throw error
+        // A cancellation or an invalid request (a bad floor or byte target) is the same for every format, so
+        // it must NOT be mistaken for a codec that can't encode this input — re-throw it so the outer catch
+        // reports the real code (otherwise every format's search fails the same way and gets swallowed into a
+        // misleading "no format could encode this image").
+        if (
+          error instanceof OnadietError &&
+          (error.code === 'ABORTED' || error.code === 'INVALID_SIZE')
+        )
+          throw error
         // else: this output format couldn't encode this image — drop it so a surviving format can still win.
         return null
       }
