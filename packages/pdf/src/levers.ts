@@ -8,7 +8,9 @@
  * variants of the same operating point are identical.
  *
  * Each lever carries the image's effective resolution (from {@link measurePlacements}) so the search can
- * keep it above the plan's readability minimum.
+ * keep it above the plan's readability minimum. The pixel size that resolution rests on comes from the decoded
+ * raster, never from the image dictionary: an image whose dictionary disagrees with its pixels is left
+ * untouched, and so is one with no placement when a readability minimum applies.
  *
  * Only {@link PdfImage.slimmable} images (single-filter DCTDecode, Device or ICC-based gray/RGB, no decode parameters,
  * mask, or decode remap) are handled —
@@ -42,6 +44,7 @@ export async function buildImageLevers(
   metric: QualityMetric,
   signal?: AbortSignal,
   placements: ReadonlyMap<string, ImagePlacement> = new Map(),
+  requirePlacement = false,
 ): Promise<PdfImageLever[]> {
   const levers: PdfImageLever[] = []
   for (const image of images) {
@@ -56,6 +59,9 @@ export async function buildImageLevers(
     // The image keeps its /ColorSpace, so the JPEG must really have that many channels (a gray JPEG under an
     // RGB colorspace, or the reverse, is malformed — leave it untouched).
     if (raster.channels !== image.colorComponents) continue
+    // The placement was measured from the dictionary's /Width and /Height; if the pixels disagree (or the
+    // dictionary has none) the measured resolution cannot be trusted — leave the image untouched.
+    if (raster.width !== image.width || raster.height !== image.height) continue
 
     const cache = new Map<string, Promise<Candidate>>()
     const evaluate = (params: EncodeParams): Promise<Candidate> => {
@@ -69,6 +75,7 @@ export async function buildImageLevers(
     }
 
     const placement = placements.get(image.ref.tag)
+    if (placement === undefined && requirePlacement) continue // a readability minimum applies but is unmeasurable
     levers.push({
       image,
       raster,

@@ -110,8 +110,7 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     const ladder = ladderForPlan(spec)
     const floor = request.floor ?? provisionalFloor(spec)
 
-    // Floorless (`floor: 0`, which the CLI's `--force` sends) drops the readability floor too, as `crash` does.
-    const minPpi = floor === 0 ? undefined : readabilityFloor(spec)
+    const minPpi = readabilityFloor(spec, request.floor)
 
     const images = findImages(doc)
     const pdfLevers = await buildImageLevers(
@@ -119,7 +118,12 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
       sharpImageCodec,
       ssimMetric,
       request.signal,
-      measurePlacements(doc, images),
+      measurePlacements(
+        doc,
+        images,
+        request.signal === undefined ? {} : { signal: request.signal },
+      ),
+      minPpi !== undefined,
     )
     const slimmableBytes = pdfLevers.reduce((sum, lever) => sum + lever.image.bytes, 0)
     const fixedBytes = Math.max(0, input.length - slimmableBytes)
@@ -160,7 +164,7 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     // under-target or slimmed-plan-only: re-encode + re-embed each chosen image.
     const methods = new Set<string>()
     let applied = 0
-    let lowestPpi = Infinity
+    let lowestPpi: number | undefined
     let assumedPlacements = 0
     for (const decision of result.decisions) {
       const chosen = decision.chosen
@@ -173,7 +177,8 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
       methods.add(describe(chosen.params))
       applied += 1
       if (lever.placement !== undefined) {
-        lowestPpi = Math.min(lowestPpi, lever.placement.ppi * chosen.params.scale)
+        const ppi = Math.round(lever.placement.ppi * chosen.params.scale) // whole ppi, as the search compares
+        lowestPpi = lowestPpi === undefined ? ppi : Math.min(lowestPpi, ppi)
         if (lever.placement.placement === 'assumed-full-page') assumedPlacements += 1
       }
     }
@@ -209,11 +214,11 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
         plan: spec.plan,
         method: `re-encoded ${applied} image${applied === 1 ? '' : 's'}: ${[...methods].join(', ')}`,
         keptOriginal: false,
-        ...(Number.isFinite(lowestPpi)
+        ...(lowestPpi !== undefined
           ? {
               readability: {
                 ...(minPpi !== undefined ? { minPpi } : {}),
-                lowestPpi: Math.round(lowestPpi),
+                lowestPpi,
                 assumedPlacements,
               },
             }

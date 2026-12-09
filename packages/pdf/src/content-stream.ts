@@ -16,7 +16,9 @@ export interface NameOperand {
 export type Operand = number | NameOperand | null
 
 /** The content stream could not be tokenized (unterminated construct, runaway nesting, unmatched inline image). */
-export class ContentStreamError extends Error {}
+export class ContentStreamError extends Error {
+  override readonly name = 'ContentStreamError'
+}
 
 /** Nesting limit for arrays and dictionaries; deeper input is treated as malformed. */
 const MAX_NESTING = 64
@@ -215,10 +217,6 @@ export function* scanOperators(bytes: Uint8Array): Generator<ScannedOperator> {
     skipSpace()
     if (pos >= end) return
     const word = readRegular()
-    if (word === '') {
-      pos += 1 // cannot happen for a regular byte; guards against a stall
-      continue
-    }
     if (NUMBER.test(word)) {
       operandCount += 1
       if (operands.length < MAX_OPERANDS) operands.push(Number(word))

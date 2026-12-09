@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { SlimResult } from '@onadiet/core'
+import type { DietSuccess, ReadabilityReport, SlimResult } from '@onadiet/core'
 import { formatSlim } from '../src/format'
 
-const slimmed: SlimResult = {
-  outcome: {
-    ok: true,
-    inputBytes: 1000,
-    outputBytes: 400,
-    plan: 'balanced',
-    method: 'jpeg q70',
-    keptOriginal: false,
-  },
-  output: new Uint8Array(400),
+const slimmedOutcome: DietSuccess = {
+  ok: true,
+  inputBytes: 1000,
+  outputBytes: 400,
+  plan: 'balanced',
+  method: 'jpeg q70',
+  keptOriginal: false,
 }
+const slimmed: SlimResult = { outcome: slimmedOutcome, output: new Uint8Array(400) }
 const kept: SlimResult = {
   outcome: {
     ok: true,
@@ -47,10 +45,8 @@ describe('formatSlim --json action', () => {
 })
 
 describe('formatSlim readability', () => {
-  const withReadability = (
-    readability: { minPpi?: number; lowestPpi: number; assumedPlacements: number } | undefined,
-  ): SlimResult => ({
-    outcome: { ...(slimmed.outcome as object), ...(readability ? { readability } : {}) } as never,
+  const withReadability = (readability: ReadabilityReport | undefined): SlimResult => ({
+    outcome: { ...slimmedOutcome, ...(readability !== undefined ? { readability } : {}) },
     output: new Uint8Array(400),
   })
   const human = (r: SlimResult): string =>
@@ -68,7 +64,13 @@ describe('formatSlim readability', () => {
     )
   })
 
-  it('says there is no floor for crash', () => {
+  it('compares whole ppi: a lowest image of 150 ppi meets a 150 ppi minimum', () => {
+    expect(human(withReadability({ minPpi: 150, lowestPpi: 150, assumedPlacements: 0 }))).toContain(
+      'readability: kept ≥ 150 ppi (lowest image 150 ppi)',
+    )
+  })
+
+  it('says there is no floor when no readability minimum applied', () => {
     expect(human(withReadability({ lowestPpi: 75, assumedPlacements: 0 }))).toContain(
       'readability: no floor; lowest image 75 ppi\n',
     )

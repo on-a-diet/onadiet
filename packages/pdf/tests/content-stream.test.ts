@@ -55,4 +55,38 @@ describe('scanOperators', () => {
     expect(first?.operandCount).toBe(500)
     expect(first?.operands.length).toBeLessThan(500)
   })
+
+  it('reads true, false and null as operands that are not names or numbers', () => {
+    const [op] = [...scanOperators(Buffer.from('true false null 5 /N Tm'))]
+    expect(op?.operator).toBe('Tm')
+    expect(op?.operands).toEqual([null, null, null, 5, { name: 'N' }])
+    expect(op?.operandCount).toBe(5)
+  })
+
+  it('treats BI ... EI with no data as an inline image with nothing to skip', () => {
+    expect(ops('q BI /W 1 EI Q').map((o) => o.operator)).toEqual(['q', 'Q'])
+  })
+
+  it('ignores stray closing delimiters', () => {
+    expect(ops(') ] > } { q').map((o) => o.operator)).toEqual(['q'])
+  })
+
+  it('reports a keyword longer than the cap as "?" without reading it whole', () => {
+    expect(ops(`${'x'.repeat(100)} q`).map((o) => o.operator)).toEqual(['?', 'q'])
+  })
+
+  it('throws on runaway nesting through dictionaries, not only arrays', () => {
+    expect(() => ops('<< /A '.repeat(1000))).toThrow(ContentStreamError)
+    expect(() => ops('<< /A [ '.repeat(1000))).toThrow(ContentStreamError)
+  })
+
+  it('names its errors', () => {
+    expect(new ContentStreamError('x').name).toBe('ContentStreamError')
+  })
+
+  it('keeps a name past the length cap bounded', () => {
+    const [op] = [...scanOperators(Buffer.from(`/${'A'.repeat(100_000)} Do`))]
+    expect((op?.operands[0] as { name: string }).name.length).toBeGreaterThan(127)
+    expect((op?.operands[0] as { name: string }).name.length).toBeLessThan(1000)
+  })
 })

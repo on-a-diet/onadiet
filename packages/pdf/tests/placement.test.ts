@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { PDFDocument, PDFName, type PDFRawStream, type PDFRef } from 'pdf-lib'
 import sharp from 'sharp'
 import { findImages } from '../src/pdf-images'
-import { MAX_CONTENT_BYTES, measurePlacements, type ImagePlacement } from '../src/placement'
+import {
+  MAX_CONTENT_BYTES,
+  measurePlacements,
+  resolvePlacement,
+  type ImagePlacement,
+  type MeasureOptions,
+} from '../src/placement'
 
 /** A tiny flat JPEG of the given pixel size (placement only needs the dimensions). */
 async function flat(width: number, height: number): Promise<Buffer> {
@@ -13,6 +19,8 @@ async function flat(width: number, height: number): Promise<Buffer> {
 }
 
 type Content = string | Uint8Array
+/** A raw value for pdf-lib's `context.obj` (numbers, names via strings, arrays, dictionaries, refs). */
+type Raw = Parameters<PDFDocument['context']['obj']>[0]
 
 interface PageSpec {
   /** Page content: one stream, or several (a /Contents array). */
@@ -24,6 +32,12 @@ interface PageSpec {
   readonly size?: [number, number]
   readonly cropBox?: [number, number, number, number]
   readonly userUnit?: number
+  /** Use this stream as the whole `/Contents` (a direct reference, not an array); `content` is then unused. */
+  readonly contentRef?: PDFRef
+  /** Extra raw entries set on the page dictionary (for malformed-object cases). */
+  readonly pageEntries?: Readonly<Record<string, Raw>>
+  /** Replace the page's `/Resources` entirely with this raw object. */
+  readonly resources?: Raw
 }
 
 const bytesOf = (c: Content): Uint8Array => (typeof c === 'string' ? Buffer.from(c, 'latin1') : c)
@@ -34,8 +48,10 @@ async function placements(
   build: (ctx: {
     doc: PDFDocument
     ref: (name: string) => PDFRef
-    form: (content: Content, dict: Record<string, unknown>) => PDFRef
+    form: (content: Content, dict: Record<string, Raw>) => PDFRef
+    stream: (content: Content) => PDFRef
   }) => PageSpec[],
+  options?: MeasureOptions,
 ): Promise<Record<string, ImagePlacement | undefined>> {
   const doc = await PDFDocument.create()
   const refs = new Map<string, PDFRef>()
@@ -48,7 +64,7 @@ async function placements(
     if (found === undefined) throw new Error(`no image ${name}`)
     return found
   }
-  const form = (content: Content, dict: Record<string, unknown>): PDFRef =>
+  const form = (content: Content, dict: Record<string, Raw>): PDFRef =>
     doc.context.register(
       doc.context.flateStream(bytesOf(content), {
         Type: 'XObject',
@@ -57,22 +73,27 @@ async function placements(
         ...dict,
       }),
     )
-  for (const spec of build({ doc, ref, form })) {
+  const stream = (content: Content): PDFRef =>
+    doc.context.register(doc.context.stream(bytesOf(content)))
+  for (const spec of build({ doc, ref, form, stream })) {
     const page = doc.addPage(spec.size ?? [612, 792])
     const contents = Array.isArray(spec.content) ? spec.content : [spec.content as Content]
     page.node.set(
       PDFName.of('Contents'),
-      doc.context.obj(contents.map((c) => doc.context.register(doc.context.stream(bytesOf(c))))),
+      spec.contentRef ?? doc.context.obj(contents.map((c) => stream(c))),
     )
     const xobjects: Record<string, PDFRef> = { ...spec.images, ...spec.forms }
-    page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: xobjects }))
+    page.node.set(PDFName.of('Resources'), doc.context.obj(spec.resources ?? { XObject: xobjects }))
+    for (const [key, value] of Object.entries(spec.pageEntries ?? {})) {
+      page.node.set(PDFName.of(key), doc.context.obj(value))
+    }
     if (spec.cropBox !== undefined) page.setCropBox(...spec.cropBox)
     if (spec.userUnit !== undefined)
       page.node.set(PDFName.of('UserUnit'), doc.context.obj(spec.userUnit))
   }
   const reloaded = await PDFDocument.load(await doc.save())
   const found = findImages(reloaded)
-  const byTag = measurePlacements(reloaded, found)
+  const byTag = measurePlacements(reloaded, found, options)
   const out: Record<string, ImagePlacement | undefined> = {}
   for (const image of found) {
     // images are told apart by their (distinct) pixel width
@@ -151,17 +172,18 @@ describe('measurePlacements — measured drawings', () => {
     expect(ppi(r.a)).toBe(300) // 72 units x 2 = 144 pt = 2 in
   })
 
-  it('ignores a cm without exactly six numbers and a zero-size drawing', async () => {
-    const r = await placements({ a: 600, b: 300 }, ({ ref }) => [
-      {
-        content: 'q 144 0 0 144 0 cm 1 2 3 4 5 6 7 cm /A Do /B Do Q q 0 0 0 0 0 0 cm /B Do Q',
-        images: { A: ref('a'), B: ref('b') },
-      },
+  it('ignores a zero-size drawing instead of recording infinite resolution', async () => {
+    const r = await placements({ a: 600 }, ({ ref }) => [
+      { content: 'q 144 0 0 144 0 0 cm /A Do Q q 0 0 0 0 0 0 cm /A Do Q', images: { A: ref('a') } },
     ])
-    // neither malformed cm changed the identity CTM, so each image is drawn 1 pt wide; the later
-    // zero-size drawing of B is ignored rather than recorded as infinite resolution
-    expect(r.a).toEqual({ ppi: 600 * 72, placement: 'measured' })
-    expect(r.b).toEqual({ ppi: 300 * 72, placement: 'measured' })
+    expect(r.a).toEqual({ ppi: 300, placement: 'measured' })
+  })
+
+  it('measures a /Contents that is one direct stream reference', async () => {
+    const r = await placements({ a: 600 }, ({ ref, stream }) => [
+      { content: '', contentRef: stream('q 144 0 0 144 0 0 cm /A Do Q'), images: { A: ref('a') } },
+    ])
+    expect(r.a).toEqual({ ppi: 300, placement: 'measured' })
   })
 
   it('concatenates a /Contents array with whitespace between streams', async () => {
@@ -169,6 +191,289 @@ describe('measurePlacements — measured drawings', () => {
       { content: ['q 144 0 0 144 0 0 cm', '/A Do Q'], images: { A: ref('a') } },
     ])
     expect(r.a).toEqual({ ppi: 300, placement: 'measured' })
+  })
+})
+
+describe('measurePlacements — matrix order', () => {
+  it('applies a cm to the current matrix in order (non-uniform scale under a 90 degree rotation)', async () => {
+    // 600 x 300 px. The scale 144 x 72 is applied first, then the rotation: the image's width axis is
+    // (0, 144) (2 in) and its height axis (-72, 0) (1 in), so ppi = min(600 / 2, 300 / 1) = 300.
+    // Composing in the other order would give 1 in by 2 in, i.e. min(600, 150) = 150.
+    const r = await placements({ a: [600, 300] }, ({ ref }) => [
+      { content: 'q 0 1 -1 0 0 0 cm 144 0 0 72 0 0 cm /A Do Q', images: { A: ref('a') } },
+    ])
+    expect(r.a).toEqual({ ppi: 300, placement: 'measured' })
+  })
+
+  it('applies a non-uniform rotated form /Matrix before the rotated caller CTM', async () => {
+    // 600 x 900 px. Form matrix M maps (x, y) to (-72y, 144x); the caller CTM (scale 3 x 1, then rotate 90)
+    // maps (u, v) to (-v, 3u). Together (x, y) -> (-144x, -216y): the image is 2 in by 3 in, ppi
+    // = min(600 / 2, 900 / 3) = 300. Composing the form matrix after the CTM would give 3 in by 2 in: 200.
+    const r = await placements({ a: [600, 900] }, ({ ref, form }) => {
+      const f = form('/A Do', {
+        Matrix: [0, 144, -72, 0, 0, 0],
+        Resources: { XObject: { A: ref('a') } },
+      })
+      return [{ content: '0 1 -1 0 0 0 cm 3 0 0 1 0 0 cm /F Do', forms: { F: f } }]
+    })
+    expect(r.a).toEqual({ ppi: 300, placement: 'measured' })
+  })
+})
+
+describe('measurePlacements — names', () => {
+  it('decodes a #xx escape exactly once when matching a resource name', async () => {
+    // /A#2341 is the name "A#41"; decoding twice would turn it into "AA" and hit the other image
+    const r = await placements({ a: 600, b: 300 }, ({ ref }) => [
+      {
+        content: 'q 144 0 0 144 0 0 cm /A#2341 Do Q',
+        images: { AA: ref('a'), 'A#2341': ref('b') },
+      },
+    ])
+    expect(r.b).toEqual({ ppi: 150, placement: 'measured' })
+    expect(r.a?.placement).toBe('assumed-full-page') // reachable, never drawn
+  })
+
+  it('treats a name over 127 bytes as an unreadable page', async () => {
+    const long = 'N'.repeat(200)
+    const r = await placements({ a: [612, 792] }, ({ ref }) => [
+      { content: `q 36 0 0 36 0 0 cm /${long} Do Q`, images: { [long]: ref('a') } },
+    ])
+    expect(r.a).toEqual({ ppi: 72, placement: 'assumed-full-page' })
+  })
+
+  it('still resolves a name of exactly 127 bytes', async () => {
+    const edge = 'N'.repeat(127)
+    const r = await placements({ a: 600 }, ({ ref }) => [
+      { content: `q 144 0 0 144 0 0 cm /${edge} Do Q`, images: { [edge]: ref('a') } },
+    ])
+    expect(r.a).toEqual({ ppi: 300, placement: 'measured' })
+  })
+})
+
+describe('measurePlacements — malformed operators fail closed', () => {
+  // The image is drawn 0.5 in wide after the bad operator (1224 ppi if the operator were ignored); an
+  // unreadable page assumes it fills the page (72 ppi).
+  const bad = async (badOperator: string): Promise<ImagePlacement | undefined> => {
+    const r = await placements({ a: [612, 792] }, ({ ref }) => [
+      { content: `q 36 0 0 36 0 0 cm ${badOperator} /A Do Q`, images: { A: ref('a') } },
+    ])
+    return r.a
+  }
+
+  it.each([
+    ['a number that is not one (--5)', '1 0 0 1 --5 0 cm'],
+    ['seven operands', '1 2 3 4 5 6 7 cm'],
+    ['five operands', '1 0 0 1 0 cm'],
+    ['a name operand', '1 0 0 1 0 /X cm'],
+    ['a number that overflows to Infinity', `1 0 0 1 0 ${'9'.repeat(400)} cm`],
+  ])('treats a cm with %s as an unreadable page', async (_why, operator) => {
+    expect(await bad(operator)).toEqual({ ppi: 72, placement: 'assumed-full-page' })
+  })
+
+  it.each([
+    ['a number operand', '5 Do'],
+    ['two operands', '/B /A Do'],
+    ['no operand', 'Do'],
+  ])('treats a Do with %s as an unreadable page', async (_why, operator) => {
+    const r = await placements({ a: [612, 792] }, ({ ref }) => [
+      { content: `q 36 0 0 36 0 0 cm /A Do ${operator} Q`, images: { A: ref('a') } },
+    ])
+    expect(r.a).toEqual({ ppi: 72, placement: 'assumed-full-page' })
+  })
+
+  it('treats a form /Matrix that is not six numbers as an unreadable page', async () => {
+    const r = await placements({ a: [612, 792] }, ({ ref, form }) => {
+      const f = form('36 0 0 36 0 0 cm /A Do', {
+        Matrix: [1, 0, 0],
+        Resources: { XObject: { A: ref('a') } },
+      })
+      return [{ content: '/F Do', forms: { F: f } }]
+    })
+    expect(r.a).toEqual({ ppi: 72, placement: 'assumed-full-page' })
+  })
+})
+
+describe('measurePlacements — pages whose own objects cannot be read', () => {
+  // Page 1 draws the 600 px image 2 in wide (300 ppi). Page 2 is broken and may draw it at any size, so
+  // the image takes page 2's full-page figure (a square 600 px image over the 11 in side = 54.5 ppi) when that is lower.
+  const withBrokenSecondPage = async (
+    broken: Record<string, Raw>,
+    resources?: Raw,
+  ): Promise<ImagePlacement | undefined> => {
+    const r = await placements({ a: 600 }, ({ ref }) => [
+      { content: 'q 144 0 0 144 0 0 cm /A Do Q', images: { A: ref('a') } },
+      {
+        content: 'q 576 0 0 576 0 0 cm /A Do Q',
+        images: { A: ref('a') },
+        pageEntries: broken,
+        ...(resources !== undefined ? { resources } : {}),
+      },
+    ])
+    return r.a
+  }
+
+  it('poisons every image when /UserUnit is not a number', async () => {
+    const p = await withBrokenSecondPage({ UserUnit: PDFName.of('Foo') })
+    expect(p?.placement).toBe('assumed-full-page')
+    expect(p?.ppi).toBeCloseTo(600 / 11, 6)
+  })
+
+  it('poisons every image when /XObject is not a dictionary', async () => {
+    const p = await withBrokenSecondPage({}, { XObject: 5 })
+    expect(p?.placement).toBe('assumed-full-page')
+  })
+
+  it('poisons every image when a drawn form has /Resources that is not a dictionary', async () => {
+    const r = await placements({ a: 600 }, ({ ref, form }) => [
+      { content: 'q 144 0 0 144 0 0 cm /A Do Q', images: { A: ref('a') } },
+      { content: '/F Do', forms: { F: form('/A Do', { Resources: [] }) } },
+    ])
+    expect(r.a?.placement).toBe('assumed-full-page')
+  })
+
+  it('treats a /Contents that is not a stream as an unreadable page', async () => {
+    const r = await placements({ a: [612, 792] }, ({ ref }) => [
+      { content: '', images: { A: ref('a') }, pageEntries: { Contents: 5 } },
+    ])
+    expect(r.a?.placement).toBe('assumed-full-page')
+  })
+})
+
+describe('measurePlacements — work bounds', () => {
+  const padded = (tail: string, pad = 100_000): string => `${' '.repeat(pad)}${tail}`
+  const sharedStream = async (options?: MeasureOptions): Promise<ImagePlacement | undefined> => {
+    // six pages share one 100 KB content stream that draws the image 0.5 in wide (1224 ppi)
+    let shared: PDFRef | undefined
+    const r = await placements(
+      { a: [612, 792] },
+      ({ ref, stream }) => {
+        shared = stream(padded('q 36 0 0 36 0 0 cm /A Do Q'))
+        return Array.from({ length: 6 }, () => ({
+          content: '',
+          contentRef: shared as PDFRef,
+          images: { A: ref('a') },
+        }))
+      },
+      options,
+    )
+    return r.a
+  }
+
+  it('measures pages sharing one content stream while the document budget lasts', async () => {
+    const p = await sharedStream()
+    expect(p?.placement).toBe('measured')
+    expect(Math.round(p?.ppi ?? 0)).toBe(1224)
+  })
+
+  it('makes every page past the document scan budget unreadable (full-page fallback)', async () => {
+    // 350 KB allows three scans of the 100 KB stream; the fourth page and the rest are unreadable
+    const p = await sharedStream({ limits: { documentScanBytes: 350_000 } })
+    expect(p).toEqual({ ppi: 72, placement: 'assumed-full-page' })
+  })
+
+  it('makes every page past the document form-invocation budget unreadable', async () => {
+    const r = await placements(
+      { a: [612, 792] },
+      ({ ref, form }) => {
+        const f = form('q 36 0 0 36 0 0 cm /A Do Q', { Resources: { XObject: { A: ref('a') } } })
+        return Array.from({ length: 5 }, () => ({ content: '/F Do', forms: { F: f } }))
+      },
+      { limits: { documentFormCalls: 3 } },
+    )
+    expect(r.a).toEqual({ ppi: 72, placement: 'assumed-full-page' })
+  })
+
+  it('makes a page over the per-page scan budget unreadable', async () => {
+    const r = await placements(
+      { a: [612, 792] },
+      ({ ref }) => [{ content: padded('q 36 0 0 36 0 0 cm /A Do Q'), images: { A: ref('a') } }],
+      { limits: { pageScanBytes: 50_000 } },
+    )
+    expect(r.a?.placement).toBe('assumed-full-page')
+  })
+
+  it('makes a page over the per-page form-invocation budget unreadable', async () => {
+    const r = await placements(
+      { a: [612, 792] },
+      ({ ref, form }) => {
+        const f = form('q 36 0 0 36 0 0 cm /A Do Q', { Resources: { XObject: { A: ref('a') } } })
+        return [{ content: '/F Do /F Do /F Do', forms: { F: f } }]
+      },
+      { limits: { pageFormCalls: 2 } },
+    )
+    expect(r.a?.placement).toBe('assumed-full-page')
+  })
+
+  it('makes a page that nests graphics states past the cap unreadable', async () => {
+    const r = await placements({ a: [612, 792] }, ({ ref }) => [
+      { content: `${'q '.repeat(5000)}36 0 0 36 0 0 cm /A Do`, images: { A: ref('a') } },
+    ])
+    expect(r.a?.placement).toBe('assumed-full-page')
+  })
+
+  it('stops at the abort signal before reading a page', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      placements({ a: 600 }, ({ ref }) => [{ content: '/A Do', images: { A: ref('a') } }], {
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow()
+  })
+})
+
+describe('resolvePlacement', () => {
+  const none = {
+    drawn: undefined,
+    unreadable: undefined,
+    undrawn: undefined,
+    found: false,
+    largestPage: undefined,
+  }
+
+  it('has no placement without any evidence', () => {
+    expect(resolvePlacement(none)).toBeUndefined()
+  })
+
+  it('reports a measured figure when nothing is assumed lower', () => {
+    expect(resolvePlacement({ ...none, drawn: 300, found: true })).toEqual({
+      ppi: 300,
+      placement: 'measured',
+    })
+  })
+
+  it('lets a lower unreadable-page figure beat a measured one, but not a higher one', () => {
+    expect(resolvePlacement({ ...none, drawn: 300, unreadable: 72, found: true })).toEqual({
+      ppi: 72,
+      placement: 'assumed-full-page',
+    })
+    expect(resolvePlacement({ ...none, drawn: 60, unreadable: 72, found: true })).toEqual({
+      ppi: 60,
+      placement: 'measured',
+    })
+  })
+
+  it('applies the undrawn figure only when nothing was measured', () => {
+    expect(resolvePlacement({ ...none, drawn: 300, undrawn: 72, found: true })).toEqual({
+      ppi: 300,
+      placement: 'measured',
+    })
+    expect(resolvePlacement({ ...none, undrawn: 72, found: true })).toEqual({
+      ppi: 72,
+      placement: 'assumed-full-page',
+    })
+  })
+
+  it('takes the lowest of the unreadable and undrawn figures', () => {
+    expect(resolvePlacement({ ...none, unreadable: 90, undrawn: 72, found: true })?.ppi).toBe(72)
+  })
+
+  it('uses the largest page only for an image no page reaches', () => {
+    expect(resolvePlacement({ ...none, largestPage: 50 })).toEqual({
+      ppi: 50,
+      placement: 'assumed-full-page',
+    })
+    expect(resolvePlacement({ ...none, found: true, largestPage: 50 })).toBeUndefined()
   })
 })
 
@@ -232,9 +537,20 @@ describe('measurePlacements — forms', () => {
 })
 
 describe('measurePlacements — full-page assumption', () => {
-  it('assumes the CropBox for an image reachable but never drawn', async () => {
-    const r = await placements({ a: 306 }, ({ ref }) => [
-      { content: '', images: { A: ref('a') }, cropBox: [0, 0, 306, 306] },
+  it('assumes the larger of MediaBox and CropBox for an image reachable but never drawn', async () => {
+    const r = await placements({ a: 306, b: 612 }, ({ ref }) => [
+      // MediaBox 612 x 792, CropBox 306 x 306: the page is taken as 612 x 792 (the lower ppi)
+      { content: '', images: { A: ref('a'), B: ref('b') }, cropBox: [0, 0, 306, 306] },
+    ])
+    // a square image fills the page's longer side last: 306 px over 11 in, not over the 4.25 in CropBox
+    expect(r.a?.ppi).toBeCloseTo(306 / 11, 6)
+    expect(r.b?.ppi).toBeCloseTo(612 / 11, 6)
+    expect(r.a?.placement).toBe('assumed-full-page')
+  })
+
+  it('takes a CropBox larger than the MediaBox when that is the larger reading', async () => {
+    const r = await placements({ a: 612 }, ({ ref }) => [
+      { content: '', images: { A: ref('a') }, size: [306, 306], cropBox: [0, 0, 612, 612] },
     ])
     expect(r.a).toEqual({ ppi: 72, placement: 'assumed-full-page' })
   })
