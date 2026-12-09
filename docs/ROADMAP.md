@@ -624,7 +624,9 @@ and the floorless rule moved into core (`readabilityFloor(spec, floor?)`). **Def
 
 - _medium_ · images drawn inside annotation appearance streams, tiling patterns or Type3 glyph procedures are not
   walked, so an image used only there gets the full-page assumption and one also drawn normally keeps the normally
-  drawn (possibly higher) ppi. Fix later by adding those images' full-page fallback as candidates.
+  drawn (possibly higher) ppi. Fix later by adding those images' full-page fallback as candidates. A placement
+  drawn larger than its page under a construct the reader cannot measure is now covered by the no-downscale rule:
+  an assumed placement is never downscaled under a minimum, whatever the full-page figure says.
 - _low_ · inline-image `EI` detection can be fooled by binary data containing whitespace, `EI` and whitespace; it
   mostly fails toward an unreadable page (the lower figure). Fix later by honouring the inline image's `/L` length
   and filter-aware skipping.

@@ -248,6 +248,10 @@ page looks identical, 150 is slightly soft, 120 is fuzzy but the digits are stil
 
 How it applies:
 
+- **A page image is downscaled only when every drawing of it was measured; otherwise it is re-encoded at full
+  size.** An image whose placement is assumed (any fallback below), or that no page draws or reaches at all, still
+  gets the full-size re-encode and the quality steps, but never a smaller size, so a guess can never lower the
+  resolution the reader sees. Plans without a minimum (`crash`, `--force`) downscale as usual.
 - **Scale 1 is always allowed.** An image already below the minimum is still re-encoded, never downscaled further.
 - **Only downscaling is limited.** Quality steps at full size are held by the SSIM floor alone.
 - **The same ladder is evaluated.** A candidate under the minimum is dropped where the SSIM floor drops
@@ -265,21 +269,31 @@ image's pixel size over its drawn size; an image drawn several times counts at i
 change it. Inline images and bytes inside strings and comments are skipped, not mistaken for drawings. This is
 bounded work on untrusted input: 32 MiB of decoded content per stream (each stream is decoded once and reused
 by every page that shares it), form nesting depth 8, graphics-state nesting depth 4,096, and work budgets of 128 MiB
-scanned and 10,000 form invocations per page and 256 MiB scanned and 100,000 form invocations per document. Names
-are matched as plain strings against the resource dictionary's own keys, so nothing from a content stream is
-interned into a shared name table.
+scanned and 10,000 form invocations per page. One document-wide budget meters everything else too: 256 MiB scanned
+(an inflate attempt counts at least its compressed size, and the full 32 MiB when it fails), 100,000 form
+invocations, and 5,000,000 structural units (a page-tree node, a resource entry, a reachable-image iteration, an
+array entry). The `/XObject` name table and reachable-image set are built once per dictionary, however many
+pages share it. When the document budget is spent, measurement stops and every image is assumed (so, under a
+minimum, none is downscaled). Names are matched as plain strings against the resource dictionary's own keys, so
+nothing from a content stream is interned into a shared name table.
+
+**The page tree is walked, not expanded.** onadiet follows the catalog's `/Pages` iteratively, visiting each node
+once, to a depth of 32 and at most 10,000 pages; `/Resources`, `/MediaBox` and `/CropBox` are inherited down the
+walked path, and `/UserUnit` is read from the page itself (it is not inheritable). A node reached twice (a shared
+subtree or a cycle), a tree over either cap, or a malformed node ends measurement, and every image is assumed.
+The cap is on purpose: a file a few kilobytes long can describe a page tree that expands to billions of pages.
 
 **Resolution is counted in whole ppi.** A 300-dpi A4 scan measures 299.97 ppi; at half size it is 149.985, which
 is 150 ppi in whole ppi and so meets `balanced`'s 150 ppi minimum. The search, the receipt and `--json` all compare
 and report the rounded number.
 
 **The pixel size comes from the decoded image.** The measured ppi rests on the pixel size, so an image whose
-decoded raster does not match its `/Width` and `/Height` (missing, zero or wrong) is left untouched, and so is an
-image with no measurable placement while a readability minimum applies.
+decoded raster does not match its `/Width` and `/Height` (missing, zero or wrong) is left untouched on every plan,
+`crash` included, like an image whose colour channels do not match its colour space.
 
 **The full-page assumption.** If a placement cannot be measured, the image is assumed to fill its page (the
-larger of its MediaBox and CropBox, scaled by `UserUnit`), so every doubt resolves toward keeping pixels. That
-applies to an image that is never drawn, and to every image reachable from a page whose content could not be
+larger of its MediaBox and CropBox, scaled by `UserUnit`) for the figure it reports, and, under a minimum, it is
+not downscaled at all. That applies to an image that is never drawn, and to every image reachable from a page whose content could not be
 read:
 
 - a filter other than none or a single `FlateDecode`, or decode parameters;
@@ -289,13 +303,15 @@ read:
   not have exactly one name operand;
 - a name longer than 127 bytes, the PDF limit;
 - graphics-state nesting, form nesting or the invocation or scan budgets (per page or per document) exceeded; once
-  the document budget is spent, every remaining page counts as unreadable.
+  the document budget is spent, measurement stops and every image is assumed.
 
 A page whose own objects cannot be read at all (a `/UserUnit`, `/XObject` or form `/Resources` of the wrong type)
-may draw any image, so every image in the document also takes that page's full-page figure as a candidate. An
-image never found on any page is assumed to fill the document's largest page. When an image has measured drawings
-and is also an assumed one, the lower resolution counts. An image whose pixel size does not match its dictionary is
-left untouched (see above).
+may draw any image, so every image in the document also takes the full-page figure on those pages' envelope (the
+largest shorter side and the largest longer side among them, using the page's own `UserUnit` when it was readable)
+as a candidate. An image never found on any page is assumed to fill the document's largest page; a document
+with no pages gives no placement at all. An image with an unreadable page that might draw it is assumed even when
+it also has measured drawings; the lowest figure counts. A drawn size too large to represent is recorded as
+0 ppi, and a page box too small to invert counts as absent.
 
 **Known limit.** Images drawn only inside annotation appearance streams, tiling patterns or Type3 glyph procedures
 are not walked. An image used only there gets the full-page assumption; one also drawn normally takes the size it
@@ -303,7 +319,7 @@ is drawn at normally, which can be higher than where it is drawn in those places
 
 The receipt reports it: `readability: kept ≥ 150 ppi (lowest image 168 ppi)`. `--json` carries
 `readability: { minPpi?, lowestPpi, assumedPlacements }`, where `assumedPlacements` is how many re-encoded images
-used the full-page assumption. On a deck of slides whose images are already near or under the minimum, the floor
+used the full-page assumption (those were re-encoded at full size under a minimum). On a deck of slides whose images are already near or under the minimum, the floor
 stops most downscaling, so the savings are smaller than the SSIM floor alone would allow; the table above shows the
 measured effect.
 
