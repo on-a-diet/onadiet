@@ -168,6 +168,18 @@ describe('aggregateFolder', () => {
     expect(m.totals.outputBytes).toBe(40)
   })
 
+  it('counts failed entries as a subset of skipped, leaving plain skips uncounted', () => {
+    const m = aggregateFolder([
+      entry({ path: 'a.png', action: 'skipped', reason: 'unreadable', failed: true }),
+      entry({ path: 'b.png', action: 'skipped', reason: 'write failed', failed: true }),
+      entry({ path: 'c.png', action: 'skipped', reason: 'filtered out' }),
+      entry({ path: 'd.png', action: 'refused' }),
+    ])
+    expect(m.totals.failed).toBe(2)
+    expect(m.totals.skipped).toBe(3)
+    expect(aggregateFolder([]).totals.failed).toBe(0)
+  })
+
   it('is safe on an empty folder (no divide-by-zero)', () => {
     const m = aggregateFolder([])
     expect(m.totals.files).toBe(0)

@@ -19,6 +19,12 @@ function fakePorts(
     /** Simulate a TOCTOU tree change: these files APPEAR once the walk count exceeds `count` (e.g. a file
      *  added between a dry-run sweep and the real write pass). Used to drive the --to-total overran guard. */
     appearAfterWalks?: { count: number; files: Record<string, Uint8Array> }
+    /** Listed files whose read throws (an unreadable file). */
+    readFail?: readonly string[]
+    /** Destination paths whose write (atomic write or staged commit) throws. */
+    writeFail?: readonly string[]
+    /** Make staging a slimmed output to disk throw. */
+    stageFail?: boolean
   } = {},
 ): CliPorts & {
   readonly written: Map<string, Uint8Array>
@@ -41,14 +47,17 @@ function fakePorts(
     written,
     staged,
     readFile: async (path) => {
+      if (opts.readFail?.includes(norm(path))) throw new Error(`EACCES: ${path}`)
       const found = view()[norm(path)]
       if (found === undefined) throw new Error(`ENOENT: ${path}`)
       return found
     },
     writeFileAtomic: async (path, bytes) => {
+      if (opts.writeFail?.includes(path)) throw new Error('ENOSPC')
       written.set(path, bytes)
     },
     stageTemp: async (dir, bytes) => {
+      if (opts.stageFail === true) throw new Error('ENOSPC')
       const p = `${norm(dir)}/.stage-${tempSeq++}.tmp`
       staged.set(p, bytes)
       return p
@@ -56,6 +65,7 @@ function fakePorts(
     commitStaged: async (tempPath, dest) => {
       const b = staged.get(tempPath)
       if (b === undefined) throw new Error(`no staged temp: ${tempPath}`)
+      if (opts.writeFail?.includes(dest)) throw new Error('ENOSPC')
       staged.delete(tempPath)
       written.set(dest, b)
     },
@@ -834,6 +844,112 @@ describe('diet CLI — folder mode', () => {
     expect(m.plan).toBe('cleanse') // the plan that "fit" on the dry-run
     expect(m.totals.outputBytes).toBeGreaterThan(1_000_000) // what was actually written exceeds the budget
     expect(ports.written.size).toBeGreaterThan(0) // files WERE written (unlike an infeasible refusal)
+  })
+
+  describe('exit code on a file I/O failure', () => {
+    const note = enc('plain text, an unknown type')
+
+    it('an unreadable file fails the run (exit 2), is counted, and the other files are still processed', async () => {
+      const ports = fakePorts(
+        { 'in/bad.txt': note, 'in/ok.svg': messySvg },
+        { readFail: ['in/bad.txt'] },
+      )
+      const res = await run(['in', '--out', 'out', '--json'], ports)
+      expect(res.code).toBe(2)
+      const m = JSON.parse(res.output)
+      expect(m.ok).toBe(false)
+      expect(m.totals).toMatchObject({ failed: 1, skipped: 1, slimmed: 1 })
+      expect(m.files.find((f: { path: string }) => f.path === 'bad.txt')).toMatchObject({
+        action: 'skipped',
+        reason: 'unreadable',
+        failed: true,
+      })
+      expect(ports.written.has('out/ok.svg')).toBe(true)
+    })
+
+    it('a write failure fails the run (exit 2)', async () => {
+      const ports = fakePorts({ 'in/a.txt': note }, { writeFail: ['out/a.txt'] })
+      const res = await run(['in', '--out', 'out', '--json'], ports)
+      expect(res.code).toBe(2)
+      expect(JSON.parse(res.output).totals.failed).toBe(1)
+    })
+
+    it('a stage failure fails the run (exit 2)', async () => {
+      const ports = fakePorts({ 'in/ok.svg': messySvg }, { stageFail: true })
+      const res = await run(['in', '--out', 'out', '--json'], ports)
+      expect(res.code).toBe(2)
+      expect(JSON.parse(res.output).files[0]).toMatchObject({
+        reason: 'stage failed',
+        failed: true,
+      })
+    })
+
+    it('the human report shows the failed count and still lists the failed file', async () => {
+      const ports = fakePorts({ 'in/bad.txt': note }, { readFail: ['in/bad.txt'] })
+      const res = await run(['in', '--out', 'out'], ports)
+      expect(res.code).toBe(2)
+      expect(res.output).toMatch(/FAILED 1/)
+      expect(res.output).toMatch(/bad\.txt {2}— skipped \(unreadable\)/)
+    })
+
+    it('diet plan <dir> with an unreadable file exits 2', async () => {
+      const ports = fakePorts({ 'in/bad.txt': note }, { readFail: ['in/bad.txt'] })
+      const res = await run(['plan', 'in', '--out', 'out'], ports)
+      expect(res.code).toBe(2)
+    })
+
+    it('--to-total: a write failure in the final pass exits 2 even though the budget fits', async () => {
+      const ports = fakePorts(
+        { 'in/a.txt': note, 'in/b.svg': messySvg },
+        { writeFail: ['out/a.txt'] },
+      )
+      const res = await run(['in', '--to-total', '10mb', '--out', 'out', '--json'], ports)
+      expect(res.code).toBe(2)
+      const m = JSON.parse(res.output)
+      expect(m.ok).toBe(false)
+      expect(m.totals.failed).toBe(1)
+    })
+
+    it('--to-total: a failed file beats an overran budget (exit 2, not 1)', async () => {
+      const ports = fakePorts(
+        { 'in/a.txt': note },
+        {
+          writeFail: ['out/a.txt'],
+          appearAfterWalks: { count: 1, files: { 'in/late.bin': Buffer.alloc(5_000_000) } },
+        },
+      )
+      const res = await run(['in', '--to-total', '1mb', '--out', 'out', '--json'], ports)
+      expect(res.code).toBe(2)
+      expect(JSON.parse(res.output)).toMatchObject({ overran: true, ok: false })
+    })
+
+    it('--to-each with an unreadable file exits 2', async () => {
+      const ports = fakePorts({ 'in/bad.txt': note }, { readFail: ['in/bad.txt'] })
+      expect((await run(['in', '--to-each', '1kb', '--out', 'out'], ports)).code).toBe(2)
+    })
+
+    it('a signed PDF refusal alone keeps exit 0', async () => {
+      const ports = fakePorts({ 'in/signed.pdf': await imagePdf(true) })
+      const res = await run(['in', '--out', 'out', '--json'], ports)
+      expect(res.code).toBe(0)
+      expect(JSON.parse(res.output).totals).toMatchObject({ refused: 1, failed: 0 })
+    })
+
+    it('a --max-input too-large skip alone keeps exit 0', async () => {
+      const ports = fakePorts({ 'in/big.txt': Buffer.alloc(5000) })
+      const res = await run(['in', '--out', 'out', '--max-input', '100', '--json'], ports)
+      expect(res.code).toBe(0)
+      expect(JSON.parse(res.output).totals).toMatchObject({ skipped: 1, failed: 0 })
+    })
+
+    it('an output-name collision alone keeps exit 0', async () => {
+      const ports = fakePorts({ 'in/a.png': await gradientPng(), 'in/a.jpg': await smoothJpeg() })
+      const res = await run(['in', '--format', 'webp', '--out', 'out', '--json'], ports)
+      expect(res.code).toBe(0)
+      const m = JSON.parse(res.output)
+      expect(m.totals.failed).toBe(0)
+      expect(m.files.some((f: { reason?: string }) => f.reason?.includes('collision'))).toBe(true)
+    })
   })
 
   it('reports an empty / all-filtered folder cleanly (code 0, 0 files, no crash)', async () => {

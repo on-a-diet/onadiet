@@ -152,7 +152,8 @@ function folderBody(manifest: FolderManifest, totalSuffix: string): string[] {
   const { files, totals } = manifest
   return [
     `  slimmed ${totals.slimmed} · copied ${totals.copied} · kept ${totals.kept} · refused ${totals.refused}` +
-      (totals.skipped > 0 ? ` · skipped ${totals.skipped}` : ''),
+      (totals.skipped > 0 ? ` · skipped ${totals.skipped}` : '') +
+      (totals.failed > 0 ? ` · FAILED ${totals.failed}` : ''),
     ...files.map(folderLine),
     `  ${'─'.repeat(52)}`,
     `  total  ${formatBytes(totals.inputBytes)} → ${formatBytes(totals.outputBytes)} (${totals.savedPercent}% off)${totalSuffix}`,
@@ -169,7 +170,7 @@ export function formatFolder(
   const { files, totals } = manifest
   if (opts.json) {
     return stringify({
-      ok: true,
+      ok: totals.failed === 0,
       action: opts.dryRun ? 'plan' : 'slim',
       input: inputDir,
       output: opts.dryRun ? null : outputDir,
@@ -203,7 +204,7 @@ export function formatFolderBudget(
   const wrote = result.kind !== 'infeasible' && !opts.dryRun // infeasible/dry-run write nothing
   if (opts.json) {
     return stringify({
-      ok: result.kind === 'fit',
+      ok: result.kind === 'fit' && totals.failed === 0,
       action: opts.dryRun ? 'plan' : 'slim',
       input: inputDir,
       output: wrote ? outputDir : null,
@@ -226,7 +227,8 @@ export function formatFolderBudget(
     return (
       `${inputDir} → ${outputDir}: applied plan ${result.plan} but the written total is ` +
       `${formatBytes(totals.outputBytes)}, over the ${formatBytes(budget)} budget ` +
-      `(the folder changed between planning and writing)\n`
+      `(the folder changed between planning and writing)` +
+      `${totals.failed > 0 ? `; ${totals.failed} file(s) failed to read or write` : ''}\n`
     )
   }
   const dest = opts.dryRun ? '(dry run — no writes)' : `→ ${outputDir}`

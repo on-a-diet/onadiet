@@ -257,7 +257,8 @@ FAIL ./public   142 files, 31 MB
   CLI does not write a manifest file into the output tree. A manifest entry records one action per file:
   `slimmed`, `copied`, `kept` (original already smallest), `refused` (copied through untouched, with a reason
   such as `signed PDF`) or `skipped` (with a reason such as `filtered out`, `too large`, `unreadable`,
-  `aborted`, `stage failed`, `write failed` or an output-name collision).
+  `aborted`, `stage failed`, `write failed` or an output-name collision). The three I/O failures (`unreadable`,
+  `stage failed`, `write failed`) also carry `failed: true` and are counted in `totals.failed`.
 - **What a folder run never touches.** Symlinks are neither followed nor emitted; only regular files are read
   (a FIFO, device or socket is ignored); depth is bounded to 64 levels and entries to 100,000; the output is
   refused if it is inside the input tree or is itself a symlink; any output path that could escape the output
@@ -276,13 +277,13 @@ FAIL ./public   142 files, 31 MB
 
 ## Exit codes
 
-| Code | Meaning                                                                                                                                                                                                    |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success: slimmed, kept original, dry run, weigh, `check` passed, checkup, help.                                                                                                                            |
-| `1`  | A budget or target failed: `check` over budget, `TARGET_INFEASIBLE`, or a `--to-total` budget that no plan fits or that the written tree overran.                                                          |
-| `2`  | Processing error: unreadable or unsupported file, `--max-input` exceeded, cannot write, encrypted PDF, aborted by `--timeout`, or any unexpected exception (`run` never throws, it always returns a code). |
-| `3`  | Invalid usage: unknown option, missing value, bad size, bad `--plan` or `--format`, conflicting flags.                                                                                                     |
-| `4`  | Unsafe operation blocked: signed PDF without `--force`, would overwrite the original, `--out` is a symlink or lies inside the input folder.                                                                |
+| Code | Meaning                                                                                                                                                                                                                                                                      |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success: slimmed, kept original, dry run, weigh, `check` passed, checkup, help.                                                                                                                                                                                              |
+| `1`  | A budget or target failed: `check` over budget, `TARGET_INFEASIBLE`, or a `--to-total` budget that no plan fits or that the written tree overran.                                                                                                                            |
+| `2`  | Processing error: unreadable or unsupported file, `--max-input` exceeded, cannot write, encrypted PDF, aborted by `--timeout`, a folder run where any file failed to be read, staged or written, or any unexpected exception (`run` never throws, it always returns a code). |
+| `3`  | Invalid usage: unknown option, missing value, bad size, bad `--plan` or `--format`, conflicting flags.                                                                                                                                                                       |
+| `4`  | Unsafe operation blocked: signed PDF without `--force`, would overwrite the original, `--out` is a symlink or lies inside the input folder.                                                                                                                                  |
 
 The bin sets `process.exitCode` and lets stdout flush, so piped output is never truncated.
 
@@ -339,9 +340,13 @@ two-part form belongs to a refused slim or plan.
 | `--to-total` that no plan can fit                             | `<dir>: <budget> budget infeasible — the smallest this plan-sweep reaches is <size> ...`                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 1    |
 | `--to-total` fit on the dry run but the written tree overran  | `... applied plan <plan> but the written total is <size>, over the <budget> budget ...`                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 1    |
 
-In folder mode a per-file skip (`write failed`, `stage failed`, `unreadable`, `too large` or a name collision) is
-reported in the manifest, but the run still exits 0. Only `--timeout` makes a folder run exit 2, so a script that
-must notice skips reads the `skipped` count in the printed totals, or `totals.skipped` with `--json`.
+In folder mode a file that cannot be read, staged or written (`unreadable`, `stage failed`, `write failed`) makes
+the whole run exit 2, including `diet plan <dir>` and `--to-each` / `--to-total`. The report still lists every
+file, the totals line shows `FAILED <n>`, and `--json` carries `totals.failed` and `ok: false`. Other skips
+(`filtered out`, `too large`, `unknown type`, an unsafe output path, a name collision) and refusals (a signed
+PDF copied through) are choices or safe outcomes, not failures, and still exit 0; a script that wants to notice
+them reads `totals.skipped` or `totals.refused`. With `--to-total`, a failed file wins over a budget verdict:
+the run exits 2 rather than 0 (fit) or 1 (overran); an infeasible budget, which writes nothing, still exits 1.
 
 A folder run that was cut short by `--timeout` still prints an honest manifest (unprocessed files shown as
 `skipped (aborted)`) and exits 2, so CI cannot mistake it for success.

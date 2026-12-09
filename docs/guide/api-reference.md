@@ -83,13 +83,15 @@ Size strings accept decimal + binary units (`5mb`, `500kb`, `2.5 MiB`, bare byte
 
 ### Exit codes
 
-| Code  | Meaning                  | Examples                                                                                                     |
-| ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| **0** | Success                  | slim/weigh/plan OK, `check` PASS, folder budget fit.                                                         |
-| **1** | Target / gate failed     | `TARGET_INFEASIBLE`; `check` FAIL; folder `--to-total` infeasible or overran.                                |
-| **2** | Processing error         | encrypted/unsupported input, aborted/timeout, read/write failure, `--max-input` exceeded.                    |
-| **3** | Invalid usage            | bad flags, unknown plan, invalid size, folder given a bare `--to`, `check` with no budget.                   |
-| **4** | Unsafe operation blocked | signed PDF (without `--force`), would overwrite the original, `--out` is a symlink or inside the input tree. |
+| Code  | Meaning                  | Examples                                                                                                                                                                                          |
+| ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0** | Success                  | slim/weigh/plan OK, `check` PASS, folder budget fit.                                                                                                                                              |
+| **1** | Target / gate failed     | `TARGET_INFEASIBLE`; `check` FAIL; folder `--to-total` infeasible or overran.                                                                                                                     |
+| **2** | Processing error         | encrypted/unsupported input, aborted/timeout, read/write failure (in folder mode: any file that could not be read, staged or written, `totals.failed > 0`), `--max-input` exceeded (single file). |
+| **3** | Invalid usage            | bad flags, unknown plan, invalid size, folder given a bare `--to`, `check` with no budget.                                                                                                        |
+| **4** | Unsafe operation blocked | signed PDF (without `--force`), would overwrite the original, `--out` is a symlink or inside the input tree.                                                                                      |
+
+Folder mode: a file that fails to be read, staged or written (`unreadable`, `stage failed`, `write failed`) is a `skipped` manifest entry with `failed: true`, counted in `totals.failed` (a subset of `totals.skipped`), and makes the run exit 2 (`ok: false` in `--json`), after the report lists every file. Refusals (signed PDF copied through), kept/copied files, filtered-out files, `--max-input` skips, unknown types, unsafe output paths and name collisions do not fail the run. With `--to-total`, a failed file takes precedence over `fit` and `overran` (exit 2).
 
 The bin sets `process.exitCode` (never calls `process.exit()`), so piped output is never truncated.
 
@@ -161,7 +163,7 @@ The extension interfaces (implement one to add a subject/codec/metric):
 - **`ssimMetric: QualityMetric`** — mean SSIM over 8×8 luma blocks (Wang et al. 2004).
 - **`throwIfAborted(signal?): void`** — throws a typed `ABORTED` if the signal aborted.
 
-Supporting types (also exported): `RasterImage`, `EncodeParams`, `ImageFormat`, `Candidate`, `ImageLever`, `Ladder`, `SlimConstraints`, `SearchResult`, `ImageDecision`, `SlimOutcomeKind`, plus plan-tuning helpers (`tuningForPlan`, `ladderForPlan`, `provisionalFloor`) and the pure folder helpers (`matchGlob`, `includeExclude`, `isSafeRelativePath`, `outputRelPath`, `aggregateFolder`, `classifyByExtension`, `weighFolder`, `checkFolder`, and their `Folder*` result types).
+Supporting types (also exported): `RasterImage`, `EncodeParams`, `ImageFormat`, `Candidate`, `ImageLever`, `Ladder`, `SlimConstraints`, `SearchResult`, `ImageDecision`, `SlimOutcomeKind`, plus plan-tuning helpers (`tuningForPlan`, `ladderForPlan`, `provisionalFloor`) and the pure folder helpers (`matchGlob`, `includeExclude`, `isSafeRelativePath`, `outputRelPath`, `aggregateFolder` (counts `failed` entries into `FolderTotals.failed`; `FolderFileEntry.failed?: true` marks a file that could not be read, staged or written), `classifyByExtension`, `weighFolder`, `checkFolder`, and their `Folder*` result types).
 
 ### Adapters: `pdf` / `image` / `svg`
 

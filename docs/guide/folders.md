@@ -219,7 +219,8 @@ Folder mode holds every single-file safety invariant, plus the folder-specific o
 7. **Untrusted input is hostile** — the per-file adapters cap decode resources (pixel caps, etc.); the walk
    bounds depth and total-entry-count (so an all-directory fan-out can't hang) and never follows out of the
    tree. Degradation is per file: an unreadable file/dir, a write failure, or a throwing adapter is recorded
-   (skipped/refused) and the run continues — one bad file never aborts the whole tree.
+   (skipped/refused) and the run continues — one bad file never aborts the whole tree. An unreadable file or a
+   failed stage/write is flagged `failed` and makes the finished run exit 2, so a script cannot mistake it for success.
 8. **Refuse-or-warn survives per file** — a signed/form PDF inside a folder is still refused (not silently
    rewritten); it's reported in the manifest and copied through untouched unless `--force`.
 
@@ -288,10 +289,12 @@ Human (default) — a per-file receipt plus folder totals:
 ```
 
 `--json` emits `{ input, output, files: [{ path, action: 'slimmed'|'copied'|'kept'|'refused'|'skipped',
-inputBytes, outputBytes, outputPath?, plan?, method?, reason? }], totals: { files, slimmed, copied, kept,
-refused, skipped, inputBytes, outputBytes, savedBytes, savedPercent } }` — a stable schema a build step or
+inputBytes, outputBytes, outputPath?, plan?, method?, reason?, failed? }], totals: { files, slimmed, copied, kept,
+refused, skipped, failed, inputBytes, outputBytes, savedBytes, savedPercent } }` — a stable schema a build step or
 agent can read. `skipped` covers a file that never entered the output (filtered out, unreadable, unsafe output
-path, an output-name collision, or `--no-copy-unknown`); its bytes are excluded from the totals. `outputPath`
+path, an output-name collision, or `--no-copy-unknown`); its bytes are excluded from the totals. `failed: true` marks the subset that could not be read, staged or
+written (`unreadable`, `stage failed`, `write failed`); `totals.failed` counts them, `ok` is `false`, the human
+totals line adds `FAILED <n>`, and the run exits 2. `outputPath`
 is the file's path inside the output tree (relative), present whenever something was written. `savedPercent`
 is rounded to one decimal, like the single-file receipt.
 
@@ -305,6 +308,9 @@ i.e. `fit` and `overran`; absent on `infeasible`). The three outcomes read as:
 - **overran** — `{ ok: false, fit: false, overran: true, plan, budget, output, files, totals }` — the winner
   fit on the dry-run but the _written_ total exceeded the budget (the tree changed between planning and
   writing). Exit 1; the output was written, so `output` names the tree and `totals` reflect what's on disk.
+
+A `failed` file in the final pass takes precedence over `fit` and `overran`: the run exits 2 with `ok: false`
+(`fit` still says whether the total is within budget). An infeasible budget writes nothing and still exits 1.
 
 `plan` (dry-run) reports the same shape with `action: 'plan'` and `output: null` (no write, so no `overran`).
 

@@ -108,6 +108,8 @@ type PlannedFile =
       readonly path: string
       readonly inputBytes: number
       readonly reason?: string
+      /** An I/O failure (read/stage), not a skip by choice. */
+      readonly failed?: true
     }
   | {
       readonly kind: 'commit'
@@ -163,7 +165,7 @@ async function planFile(
   try {
     bytes = await ports.readFile(abs)
   } catch {
-    return { kind: 'skip', path: rel, inputBytes: 0, reason: 'unreadable' }
+    return { kind: 'skip', path: rel, inputBytes: 0, reason: 'unreadable', failed: true }
   }
   let decision: FileDecision
   try {
@@ -208,7 +210,13 @@ async function planFile(
     try {
       source = { kind: 'staged', tempPath: await ports.stageTemp(destDir, slimmed) }
     } catch {
-      return { kind: 'skip', path: rel, inputBytes: bytes.length, reason: 'stage failed' }
+      return {
+        kind: 'skip',
+        path: rel,
+        inputBytes: bytes.length,
+        reason: 'stage failed',
+        failed: true,
+      }
     }
   }
   return {
@@ -229,12 +237,14 @@ const skippedEntry = (p: {
   path: string
   inputBytes: number
   reason?: string
+  failed?: true
 }): FolderFileEntry => ({
   path: p.path,
   action: 'skipped',
   inputBytes: p.inputBytes,
   outputBytes: 0,
   ...(p.reason !== undefined ? { reason: p.reason } : {}),
+  ...(p.failed === true ? { failed: true as const } : {}),
 })
 
 /**
@@ -318,7 +328,7 @@ export async function runFolder(
           await ports.commitStaged(p.source.tempPath, outAbs)
         } catch {
           await removeTempQuietly(ports, p.source.tempPath)
-          entries.push({ ...skippedEntry(p), reason: 'write failed' })
+          entries.push({ ...skippedEntry(p), reason: 'write failed', failed: true })
           continue
         }
       } else {
@@ -328,14 +338,14 @@ export async function runFolder(
         try {
           data = await ports.readFile(join(opts.inputDir, p.path))
         } catch {
-          entries.push({ ...skippedEntry(p), reason: 'unreadable' })
+          entries.push({ ...skippedEntry(p), reason: 'unreadable', failed: true })
           continue
         }
         try {
           await ports.mkdirp(dirname(outAbs))
           await ports.writeFileAtomic(outAbs, data)
         } catch {
-          entries.push({ ...skippedEntry(p), reason: 'write failed' })
+          entries.push({ ...skippedEntry(p), reason: 'write failed', failed: true })
           continue
         }
       }
