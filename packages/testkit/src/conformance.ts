@@ -138,5 +138,12 @@ export function runFormatAdapterConformance(
       if (!result.outcome.ok) expect(result.outcome.reason).toBe('UNKNOWN_PLAN')
       expect(result.output).toBeNull()
     })
+
+    it('returns an INVALID_SIZE failure (not a throw) for a byte target that is not positive', async () => {
+      const result = await adapter.slim(await makeValid(), { plan: 'balanced', targetBytes: 0 })
+      expect(result.outcome.ok).toBe(false)
+      if (!result.outcome.ok) expect(result.outcome.reason).toBe('INVALID_SIZE')
+      expect(result.output).toBeNull()
+    })
   })
 }

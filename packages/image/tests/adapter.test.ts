@@ -252,6 +252,16 @@ async function floorMin(
 }
 
 describe('slim — honest outcomes', () => {
+  it('reports an out-of-range floor as INVALID_SIZE, not as a format that cannot encode', async () => {
+    const result = await imageAdapter.slim(await gradientPng(64, 64), {
+      plan: 'balanced',
+      floor: 1.5,
+    })
+    expect(result.outcome.ok).toBe(false)
+    if (!result.outcome.ok) expect(result.outcome.reason).toBe('INVALID_SIZE')
+    expect(result.output).toBeNull()
+  })
+
   it('reports a FLOOR-HIT (names the quality floor) when the floor, not the ladder, blocks the target', async () => {
     // Self-calibrate a target inside webp's floor-binding band: above the floorless min, below the floored
     // min. There the floor is the binding constraint ⇒ the honest `infeasible-floor-hit` branch.

@@ -104,6 +104,11 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
   } catch (error) {
     return errorToFail(error, 'Could not resolve the plan')
   }
+  // Same rule and message as core's searchSize, which the raster adapters reach: SVG has no size search.
+  const { targetBytes } = request
+  if (targetBytes !== undefined && (!Number.isFinite(targetBytes) || targetBytes <= 0)) {
+    return fail('INVALID_SIZE', `targetBytes must be a positive number, got ${targetBytes}`)
+  }
 
   // Already small enough? Keep the original untouched (never rewrite for nothing).
   if (request.targetBytes !== undefined && input.length <= request.targetBytes) {
