@@ -10,7 +10,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { NEEDLES, loadExtraNeedles } from '../../scripts/verify-tarballs.mjs'
@@ -33,12 +34,22 @@ const KNOWN = existsSync(join(ROOT, KNOWN_FILE))
   ? JSON.parse(readFileSync(join(ROOT, KNOWN_FILE), 'utf8')).lines
   : []
 
-function trackedTextFiles() {
-  return execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' })
-    .split('\0')
-    .filter((f) => f && !GENERATED.has(f))
-    .map((f) => ({ f, text: readFileSync(join(ROOT, f), 'utf8') }))
+/**
+ * Reads each path as text, skipping generated files, binaries and paths that are tracked but already deleted:
+ * a version bump deletes the changesets it consumes, and the gate runs before the commit that records it.
+ */
+function readTracked(paths, root) {
+  return paths
+    .filter((f) => f && !GENERATED.has(f) && existsSync(join(root, f)))
+    .map((f) => ({ f, text: readFileSync(join(root, f), 'utf8') }))
     .filter(({ text }) => !text.includes('\u0000'))
+}
+
+function trackedTextFiles() {
+  return readTracked(
+    execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0'),
+    ROOT,
+  )
 }
 
 /** The needles that apply to a file: all of them, except that the needle-defining files skip the public ones. */
@@ -86,4 +97,17 @@ test('the needle-defining files skip the public needles but not the private ones
   }
   // A look-alike: any other file is scanned with the public needles too.
   assert.ok(needlesFor('README.md', priv).some(({ re }) => re.test(publicLine)))
+})
+
+test('a tracked file deleted before its commit is skipped, not an error', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'public-pointers-'))
+  try {
+    writeFileSync(join(dir, 'kept.md'), 'kept')
+    assert.deepEqual(
+      readTracked(['kept.md', '.changeset/consumed.md'], dir).map(({ f }) => f),
+      ['kept.md'],
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

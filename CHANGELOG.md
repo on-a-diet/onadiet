@@ -28,6 +28,14 @@ frozen history up to 0.1.1; new entries go here.
 - **`@onadiet/pdf`:** a JPEG whose `/Width` or `/Height` disagrees with its own pixels is left untouched on every
   plan.
 
+## [0.2.1] — 2026-12-09
+
+### Security
+
+- **`@onadiet/pdf`, `onadiet`:** a crafted PDF whose page tree or form-field tree lists the same child many times
+  could stall a slim for minutes or crash it out of memory, from a file a few kilobytes long. Saving no longer counts
+  pages, so a PDF with no pages is no longer given a blank one, and the signature check visits each form field once.
+
 ## [0.2.0] — 2026-12-09
 
 ### Added

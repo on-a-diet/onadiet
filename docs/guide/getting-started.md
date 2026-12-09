@@ -2,7 +2,7 @@
 
 `onadiet` puts your files on a diet — it shrinks PDFs, images, and whole folders to fit under a size limit, on your machine, with no uploads, safe by default, and with an honest before/after receipt. This guide takes you from install to the everyday commands.
 
-> **Status:** on npm (`v0.2.0`) — early (`0.x`), the API may still move.
+> **Status:** on npm (`v0.2.1`) — early (`0.x`), the API may still move.
 
 ## Table of contents
 
@@ -57,7 +57,7 @@ slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, 
 It wrote a **new** file (`deck.diet.pdf`) and left your original alone. That's the default, always. (This is a
 recorded run of the published 0.1.1 release on the 9 MB deck the README measures. Ask that deck for `--to 5mb` and
 that release refuses honestly instead: the smallest it can reach while holding the `balanced` quality floor is
-about 5.01 MB. Releases after 0.2.0 also hold a [readability floor](./pdf.md#the-readability-floor) that keeps page
+about 5.01 MB. From 0.3.0, releases also hold a [readability floor](./pdf.md#the-readability-floor) that keeps page
 images at 150 ppi or more under `balanced`, which raises the smallest `balanced` result on this deck to about
 5.7 MB.)
 

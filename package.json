@@ -26,10 +26,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "smoke": "node scripts/smoke.cjs",
-    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run test && pnpm run test:release && pnpm run check:release && pnpm run build && pnpm run smoke",
+    "check": "pnpm run lint && pnpm run format:check && pnpm run typecheck && pnpm run test && pnpm run test:release && pnpm run test:site && pnpm run check:site && pnpm run check:release && pnpm run build && pnpm run smoke",
     "changeset": "changeset",
     "version:packages": "changeset version && pnpm install --lockfile-only",
     "test:release": "node --test tests/scripts/*.test.mjs",
+    "test:site": "node --test tests/scripts/site/*.test.mjs",
+    "check:site": "node scripts/site/check-site.mjs",
     "check:release": "node ./scripts/check-release.mjs",
     "prepare": "husky"
   },

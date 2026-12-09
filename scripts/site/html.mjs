@@ -2,8 +2,8 @@
 //
 // Known limits: this is a tag scanner, not an HTML parser. It handles attribute order, single or
 // double or missing quotes, self-closing or not, and `>` inside quoted values. It does not handle
-// tags assembled by scripts, CDATA, or markup the site does not use. Comments and <script> bodies
-// are removed before tags are scanned, so a commented-out tag is ignored.
+// tags assembled by scripts, CDATA, or markup the site does not use. Comments and <script> elements
+// are cut out in one left-to-right pass before tags are scanned, so a commented-out tag is ignored.
 
 /** The not-found page the host serves for unknown paths: not a published page (no canonical, no sitemap). */
 export const NOT_FOUND_PAGE = '404.html'
@@ -26,7 +26,7 @@ export function decodeEntities(s) {
 /** JSON-LD script bodies, in document order (raw text, not parsed). Commented-out blocks are ignored. */
 export function jsonLdBlocks(html) {
   const out = []
-  html = html.replace(/<!--[\s\S]*?-->/g, '')
+  html = withoutNonMarkup(html, { scripts: false })
   const re =
     /<script\b[^>]*\btype\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script\s*>/gi
   for (const m of html.matchAll(re)) out.push(m[1])
@@ -34,7 +34,72 @@ export function jsonLdBlocks(html) {
 }
 
 function stripNonMarkup(html) {
-  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+  return withoutNonMarkup(html, { scripts: true })
+}
+
+/**
+ * The document with every HTML comment, and every <script> element when `scripts` is set, cut out.
+ *
+ * One left-to-right pass over the original text: it copies what lies outside those ranges and never
+ * rescans its own output, so text on either side of a cut can never be read as markup it was not.
+ * A comment ends at the first `-->` or `--!>` (`<!-->` and `<!--->` are empty comments); a script
+ * ends at the first `</script` followed by whitespace, `/` or `>`, through the next `>`. An
+ * unterminated comment or script runs to the end of the document, as it does in a browser.
+ *
+ *   in:  a<!-- x -->b<script>"<p>"</SCRIPT >c
+ *   out: abc
+ */
+function withoutNonMarkup(html, { scripts }) {
+  const lower = html.toLowerCase()
+  let out = ''
+  let i = 0
+  while (i < html.length) {
+    const lt = html.indexOf('<', i)
+    if (lt === -1) return out + html.slice(i)
+    out += html.slice(i, lt)
+    let end = -1
+    if (html.startsWith('<!--', lt)) end = commentEnd(html, lt)
+    else if (scripts && isTagStart(lower, lt, 'script')) end = scriptEnd(html, lower, lt)
+    if (end === -1) {
+      out += '<'
+      i = lt + 1
+    } else {
+      i = end
+    }
+  }
+  return out
+}
+
+/** Index just past the comment that opens at `at` (`<!--`). */
+function commentEnd(html, at) {
+  const body = at + 4
+  if (html.startsWith('>', body)) return body + 1
+  if (html.startsWith('->', body)) return body + 2
+  const ends = [html.indexOf('-->', body), html.indexOf('--!>', body)].filter((e) => e !== -1)
+  if (ends.length === 0) return html.length
+  const first = Math.min(...ends)
+  return first + (html.startsWith('-->', first) ? 3 : 4)
+}
+
+/** Whether `<name` (or `</name`) starts a tag at `at`: the name is followed by whitespace, `/`, `>` or the end. */
+function isTagStart(lower, at, name) {
+  if (!lower.startsWith(name, at + 1)) return false
+  const next = lower[at + 1 + name.length]
+  return next === undefined || next === '/' || next === '>' || /\s/.test(next)
+}
+
+/** Index just past the script element that opens at `at`. */
+function scriptEnd(html, lower, at) {
+  let from = at + 1
+  for (;;) {
+    const close = lower.indexOf('</script', from)
+    if (close === -1) return html.length
+    if (isTagStart(lower, close + 1, 'script')) {
+      const gt = html.indexOf('>', close)
+      return gt === -1 ? html.length : gt + 1
+    }
+    from = close + 1
+  }
 }
 
 const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g

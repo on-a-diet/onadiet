@@ -285,7 +285,7 @@ Files/PDF is the launch wedge — v1 ships _only_ that, and earns each next rung
 
 ## Status & roadmap
 
-Built and published. PDF, images, SVG and folders work end to end, all five packages are on npm at `0.2.0`,
+Built and published. PDF, images, SVG and folders work end to end, all five packages are on npm at `0.2.1`,
 and the Homebrew tap and the Claude Code Skill are shipped; a cross-agent MCP server is the remaining channel.
 Build order: **PDF-to-a-target-size (safe) → images/SVG as table-stakes → folder budgets → agent Skill → the
 franchise**. See [docs/ROADMAP.md](./docs/ROADMAP.md).

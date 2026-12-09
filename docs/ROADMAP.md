@@ -70,9 +70,9 @@ with published numbers — see [Performance](#performance-cross-cutting)); relea
 keywords, the two missing adapter READMEs, the canonical API reference). **Then the project went public and
 shipped:** open-source at `on-a-diet/onadiet` (Apache-2.0, noreply-only history, leak-scan gate) with **all
 five packages live on npm** (unscoped `onadiet` + `@onadiet/{core,pdf,image,svg}`, a coordinated
-`0.1.0` first release, now `0.2.0`), and the marketing site live at
+`0.1.0` first release, now `0.2.1`), and the marketing site live at
 [onadiet.pages.dev](https://onadiet.pages.dev) (Cloudflare Pages, auto-deploy — homepage demo + measured
-benchmarks, a Why/comparison page, a Docs/usage page). All five packages are now at `0.2.0` on npm.
+benchmarks, a Why/comparison page, a Docs/usage page). All five packages are now at `0.2.1` on npm.
 **Distribution:** npm, the Homebrew tap, and a Claude Code **Skill** (plugin + marketplace — `/plugin install onadiet`) are shipped; a cross-agent **MCP server** is the remaining channel. A release now
 starts when a maintainer pushes a `vX.Y.Z` tag (`.github/workflows/release.yml`): all five published packages move
 together at one version, a read-only `verify` job packs and leak-scans the tarballs, and after one approval on the
@@ -127,14 +127,14 @@ Public-name + handle reservations.
       **The CLI ships unscoped as `onadiet`** (bin `diet`).
 - [x] **GitHub org** `on-a-diet` — created; home of the project (`on-a-diet/onadiet`).
 - [x] **GitHub repo** `on-a-diet/onadiet` — created + pushed.
-- [x] **Unscoped npm `onadiet`** — **published at `0.1.0`** (graduated from the `0.0.0` placeholder; now `0.2.0`). The
+- [x] **Unscoped npm `onadiet`** — **published at `0.1.0`** (graduated from the `0.0.0` placeholder; now `0.2.1`). The
       CLI ships unscoped as `onadiet`, bin `diet`, so `npx onadiet` / `npm i -g onadiet` work. _Decided:
       unscoped CLI over `@onadiet/cli` — better DX._
 - [ ] **JSR scope** `@onadiet` — **deferred** (3-scope-at-a-time limit; scoped npm already protects the
       code names; do later).
 - [ ] **Domain** (`onadiet.dev` / `.sh`) — **deferred** (costs money; grab right before launch, not now).
 - [ ] **crates.io `onadiet`** — only if a Rust core ever happens (low priority).
-- [x] **Homebrew tap** — shipped: [`on-a-diet/homebrew-tap`](https://github.com/on-a-diet/homebrew-tap) (`brew tap on-a-diet/tap && brew install onadiet`); homebrew-core (bare `brew install`) once notable. The formula is bumped by hand today; a sync from npm (taking only versions that carry npm provenance) is added to the tap after the first tag-flow release.
+- [x] **Homebrew tap** — shipped: [`on-a-diet/homebrew-tap`](https://github.com/on-a-diet/homebrew-tap) (`brew tap on-a-diet/tap && brew install onadiet`); homebrew-core (bare `brew install`) once notable. The tap updates itself: an hourly updater opens a bump pull request for each new npm version that carries npm provenance, and the maintainer approves it.
 
 Binary: `diet` (alias `onadiet`). Wordmark: "on a diet". Every identifier: `onadiet`.
 
@@ -254,7 +254,7 @@ version machinery now runs. `changeset status` confirms the accumulated v0.4 cha
 - [x] **Release-readiness (standards) pass:** per-package `engines`/`bugs`/`sideEffects`, tsup target →
       node22, CI actions SHA-pinned, README CI badge + build-from-source; the mandated **API reference**
       at [docs/guide/api-reference.md](guide/api-reference.md); `testkit` + `examples` READMEs added.
-- [x] **npm publish — done.** All five packages first published at `0.1.0`, now `0.2.0` (unscoped `onadiet` CLI, bin `diet`;
+- [x] **npm publish — done.** All five packages first published at `0.1.0`, now `0.2.1` (unscoped `onadiet` CLI, bin `diet`;
       scoped `@onadiet/{core,pdf,image,svg}`) as one coordinated first release — run manually with
       `changeset publish`.
 - [x] **Automated publish workflow** — [`.github/workflows/release.yml`](../.github/workflows/release.yml):
@@ -380,7 +380,7 @@ promotes on round-up; CLI not-implemented → exit 2 (not 1); smoke `await` fix;
 
 - ~~_minor_ · CI actions on floating tags → pin to commit SHAs~~ **DONE** — pinned (Dependabot actions + 30-day cooldown keeps them current).
 - _minor_ · no TS-7 forward-compat `--noEmit` gate (`typescript-next` run alongside the stable compiler); code is checked on stable TS 6. → v0.1.
-- _minor_ · publish provenance (OIDC + `--provenance`) is wired but unexercised: `0.1.0` and `0.1.1` were published by hand without it. → the first tagged release.
+- ~~_minor_ · publish provenance (OIDC + `--provenance`) is wired but unexercised: `0.1.0` and `0.1.1` were published by hand without it.~~ **DONE** — `0.2.0` was published through the tag pipeline with a provenance attestation on every package.
 - ~~_minor_ · `minimumReleaseAge` is a no-op on pnpm 9.x~~ **DONE** — the repo is on pnpm 12, which enforces a 7-day `minimumReleaseAge` in `pnpm-workspace.yaml`, frozen installs included.
 - _nit_ · pure-core ESLint `process` selector misses destructuring/`globalThis`; add a `@/` path alias if import depth grows; golden-corpus harness → v0.1.
 
@@ -626,9 +626,11 @@ a pattern no two quantifiers can share; the SVG adapter found its root tag with 
 `<svg`, so a run of unclosed ones took quadratic time (200 KB, about 5 seconds; found by the review, not the scan),
 and now takes two linear scans. **Deferred:**
 
-- _minor_ · `scripts/site/html.mjs` (four alerts: a script-tag filter and multi-character sanitization). Site tooling,
-  run only on this repository's own pages and never published; fix each or dismiss it with its reason. → the next
-  site-tooling change.
+- _[resolved]_ · ~~_minor_ · `scripts/site/html.mjs` (four alerts: a script-tag filter and multi-character
+  sanitization).~~ Fixed, not dismissed: comments and `<script>` elements are now cut out in one left-to-right pass
+  instead of by regex replaces, which also missed comments ending in `--!>` and end tags such as `</script foo>`.
+  CI's `check` job now runs the site checker and its tests (`pnpm run test:site`, `pnpm run check:site`), which no
+  workflow ran before.
 - _minor_ · `--include`/`--exclude` globs compile each `*` to `[^/]*`, so a pattern with many stars takes polynomial
   time in the length of a path segment: `*a*a*a*a` took 129 ms on a 201-character name, 2.1 s on 401 and 31 s on 801.
   The pattern is the user's own and a segment holds at most 255 bytes on common filesystems, so only an unusual
@@ -654,3 +656,11 @@ and the floorless rule moved into core (`readabilityFloor(spec, floor?)`). **Def
 - _low_ · inline-image `EI` detection can be fooled by binary data containing whitespace, `EI` and whitespace; it
   mostly fails toward an unreadable page (the lower figure). Fix later by honouring the inline image's `/L` length
   and filter-aware skipping.
+
+**Repeated page and form-field trees (found by a review of the PDF readability floor, 2026-12-09).** Fixed in-phase:
+`pdf-lib` counts pages by following every path through the page tree, and saving counted them to decide whether to
+add a blank page; a few-kilobyte tree that lists the same child at every level runs out of memory at about 26
+levels. Saving now passes `addDefaultPage: false`, so it never counts pages (and a PDF with no pages no longer gains
+one). The signature check walked form fields the same way; it now visits each field once. Both have tests that fail
+on the old code without timing anything: one asserts the page count is never asked for during a slim, the other
+counts field lookups.
