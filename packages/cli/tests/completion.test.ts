@@ -152,9 +152,21 @@ describe.skipIf(BASH === undefined)('bash completion, driven', () => {
     const work = join(dir, 'paths')
     mkdirSync(join(work, 'photos'), { recursive: true })
     writeFileSync(join(work, 'report.pdf'), '')
+    writeFileSync(join(work, 'p.pdf'), '')
     expect(bashComplete(['diet', 'weigh', 'r'], work)).toEqual(['report.pdf'])
     expect(bashComplete(['diet', 'r'], work)).toEqual(['report.pdf'])
     expect(bashComplete(['diet', '--out', 'p'], work)).toEqual(['photos'])
+  })
+
+  it('does not glob-expand file names that contain pattern characters', () => {
+    const work = join(dir, 'globs')
+    for (const sub of ['[ab]dir', 'adir']) mkdirSync(join(work, sub), { recursive: true })
+    for (const file of ['[ab].png', 'a.png', 'star*.png', 'starX.png']) {
+      writeFileSync(join(work, file), '')
+    }
+    expect(bashComplete(['diet', '['], work).sort()).toEqual(['[ab].png', '[ab]dir'])
+    expect(bashComplete(['diet', '--out', '['], work)).toEqual(['[ab]dir'])
+    expect(bashComplete(['diet', 'weigh', 'star'], work).sort()).toEqual(['star*.png', 'starX.png'])
   })
 
   it('completes the shell after diet completion, and nothing after checkup', () => {
