@@ -490,7 +490,7 @@ jobs:
     needs: publish
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25 # above verify-published's 12-minute wait for the registry to serve every package
     permissions:
       contents: write # create the Release object; NOT granted to the publish job above
     steps:
