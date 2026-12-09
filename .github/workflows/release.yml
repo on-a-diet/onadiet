@@ -91,8 +91,8 @@ jobs:
     # 60: the job's work is the whole gate, a build and a pack. It has no environment, so no reviewer wait: a
     # bound a few times the real duration is right, and a hung step fails in an hour rather than six.
     timeout-minutes: 60
-    # No `id-token`, no write scope, no environment: this job runs every dependency's install scripts and test
-    # code, so it holds nothing that could publish or write. `actions: read` is read-only and costs nothing: it lets
+    # No `id-token`, no write scope, no environment: this job runs the dependencies' code in lint, test and build
+    # (`allowBuilds` denies install scripts), so it holds nothing that could publish or write. `actions: read` is read-only and costs nothing: it lets
     # the environment check read the `release` environment's rules with the workflow token, which a private
     # repository would require (on a public one the endpoint answers without it).
     permissions:
@@ -162,8 +162,11 @@ jobs:
       # Re-run the gates against the exact commit being published: a green `main` is necessary but not sufficient.
       # `test:release` holds the release scripts' own tests. This does NOT repeat CI's slower jobs (an integration
       # job, a Node matrix): it builds on the one Node in `.nvmrc`, and RELEASING.md says to check that `main` is
-      # green before tagging. The private needles are NOT passed to these steps: they run every dependency's code
-      # and the tests. The tarball scan below is the one step that receives them.
+      # green before tagging. The private needles are not in these steps' environment, but that is not isolation:
+      # every step of this job runs as the same user in the same checkout after the dependencies' code has run in
+      # lint, test and build, and a step can change what a later step runs (a file in the checkout, `$GITHUB_PATH`,
+      # `$GITHUB_ENV`). A compromised dependency could read them in the scan below, as it could in CI, which hands
+      # them to `test:release`. They hold names, never credentials.
       - run: pnpm run lint
       - run: pnpm run format:check
       - run: pnpm run typecheck
