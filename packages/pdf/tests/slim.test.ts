@@ -375,9 +375,11 @@ describe('pdfAdapter.slim — readability floor', () => {
   })
 
   it('never writes balanced below 150 ppi', async () => {
-    const result = await pdfAdapter.slim(await scan300(), { plan: 'balanced' })
+    // 250 ppi: the 0.5 step would land on 125 ppi, so only the floor keeps it out
+    const input = await pdfWithImageDrawnAt(await photoJpeg(SIZE, SIZE), 6)
+    const result = await pdfAdapter.slim(input, { plan: 'balanced' })
     expectSlimmed(result)
-    expect(await outputImageWidth(result.output)).toBeGreaterThanOrEqual(0.5 * SIZE)
+    expect(await outputImageWidth(result.output)).toBeGreaterThanOrEqual(0.6 * SIZE)
   })
 
   it('keeps a 150 ppi image at full size under lowcarb, whose 200 ppi minimum rules out downscaling', async () => {
