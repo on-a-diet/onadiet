@@ -245,8 +245,10 @@ describe('evaluateEnvironment — fails closed', () => {
 
   test('refuses admin bypass, and a response that does not say', () => {
     const withBypass = (value) => {
-      const { can_admins_bypass, ...rest } = ok.body
-      return value === undefined ? rest : { ...rest, can_admins_bypass: value }
+      const body = { ...ok.body }
+      if (value === undefined) delete body.can_admins_bypass
+      else body.can_admins_bypass = value
+      return body
     }
     const [on] = evaluateEnvironment({ ...ok, body: withBypass(true) })
     assert.match(
