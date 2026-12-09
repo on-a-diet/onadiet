@@ -3,7 +3,7 @@ import sharp from 'sharp'
 import type { RasterImage } from '@onadiet/core'
 import { sharpImageCodec, ssimMetric } from '../src/index'
 import { runImageCodecConformance, runQualityMetricConformance } from '@onadiet/testkit'
-import { bigJpeg } from './helpers'
+import { bigJpeg, stripIccSegments } from './helpers'
 
 runImageCodecConformance('sharp-jpeg', sharpImageCodec, () => bigJpeg(256, 256))
 
@@ -71,6 +71,29 @@ describe('sharpImageCodec specifics', () => {
     })
     const { data } = await sharp(Buffer.from(bytes)).raw().toBuffer({ resolveWithObject: true })
     expect(data[0]).toBeGreaterThan(230)
+  })
+
+  it('decodes the stored samples, ignoring a colour profile embedded in the JPEG', async () => {
+    // PDF viewers ignore a JPEG's own APP2 profile (the PDF /ColorSpace decides), so a decode that converts
+    // through it would compare and re-encode shifted values. Same samples with and without the profile.
+    const width = 64
+    const raw = Buffer.alloc(width * width * 3)
+    for (let i = 0; i < raw.length; i += 3) {
+      const p = i / 3
+      raw[i] = p % width
+      raw[i + 1] = Math.floor(p / width)
+      raw[i + 2] = (p % width) + Math.floor(p / width)
+    }
+    const tagged = await sharp(raw, { raw: { width, height: width, channels: 3 } })
+      .withIccProfile('p3')
+      .jpeg({ quality: 95 })
+      .toBuffer()
+    expect((await sharp(tagged).metadata()).icc).toBeDefined()
+    const decoded = await sharpImageCodec.decode(tagged)
+    const stored = await sharp(stripIccSegments(tagged)).raw().toBuffer()
+    const converted = await sharp(tagged).raw().toBuffer() // what a converting decode returns
+    expect(Buffer.from(decoded.pixels).equals(stored)).toBe(true)
+    expect(Buffer.from(decoded.pixels).equals(converted)).toBe(false)
   })
 
   it('wraps a decode of non-image bytes in a typed error', async () => {

@@ -115,6 +115,21 @@ export async function makePdfWithArrayFilterImage(jpeg: Buffer): Promise<Uint8Ar
   })
 }
 
+/**
+ * A PDF whose JPEG image is tagged `/ColorSpace [ /ICCBased <stream> ]` with the profile stream declaring
+ * `/N n`. The profile bytes are a placeholder: onadiet never parses or alters the profile, it only reads
+ * `/N` and keeps the colour-space entry as it is, so structural tests need no real ICC data.
+ */
+export async function makePdfWithIccImage(jpeg: Buffer, n: number): Promise<Uint8Array> {
+  return makePdfWithEditedImage(jpeg, (dict, doc) => {
+    const profile = doc.context.stream(new Uint8Array(128), { N: n })
+    dict.set(
+      PDFName.of('ColorSpace'),
+      doc.context.obj([PDFName.of('ICCBased'), doc.context.register(profile)]),
+    )
+  })
+}
+
 /** A one-page text-only PDF (no image XObjects). */
 export async function makeTextPdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
@@ -133,4 +148,26 @@ export async function makeSignedPdf(jpeg: Buffer): Promise<Uint8Array> {
   const acroForm = doc.context.obj({ SigFlags: 3, Fields: [] })
   doc.catalog.set(PDFName.of('AcroForm'), doc.context.register(acroForm))
   return doc.save()
+}
+
+/**
+ * The JPEG with every embedded ICC profile segment (APP2 `ICC_PROFILE`) removed — an independent reference
+ * for "the samples as stored", used to prove a decode does not convert through the embedded profile.
+ */
+export function stripIccSegments(jpeg: Buffer): Buffer {
+  const parts: Buffer[] = [jpeg.subarray(0, 2)]
+  let i = 2
+  while (i < jpeg.length) {
+    const marker = jpeg[i + 1]
+    if (jpeg[i] !== 0xff || marker === 0xda) {
+      parts.push(jpeg.subarray(i)) // start of scan: the rest is entropy-coded data
+      break
+    }
+    const end = i + 2 + jpeg.readUInt16BE(i + 2)
+    const isIcc =
+      marker === 0xe2 && jpeg.subarray(i + 4, i + 15).toString('latin1') === 'ICC_PROFILE'
+    if (!isIcc) parts.push(jpeg.subarray(i, end))
+    i = end
+  }
+  return Buffer.concat(parts)
 }

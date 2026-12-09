@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PDFDocument, PDFName } from 'pdf-lib'
+import { PDFArray, PDFDocument, PDFName } from 'pdf-lib'
 import sharp from 'sharp'
 import type { DietPlan } from '@onadiet/core'
 import { pdfAdapter } from '../src/index'
@@ -8,6 +8,7 @@ import {
   bigJpeg,
   grayJpeg,
   makePdfWithArrayFilterImage,
+  makePdfWithIccImage,
   makePdfWithImage,
   makePdfWithImages,
   makePdfWithSMaskedImage,
@@ -75,6 +76,47 @@ describe('pdfAdapter.slim — happy path', () => {
     const image = findImages(await PDFDocument.load(output))[0]
     const meta = await sharp(Buffer.from(image?.stream.contents ?? new Uint8Array())).metadata()
     expect(meta.channels).toBe(1) // still grayscale, not ballooned to RGB
+  })
+
+  it.each([
+    ['RGB', 3, () => photoJpeg(900, 900)],
+    ['gray', 1, () => grayJpeg(800, 800)],
+  ] as const)(
+    'slims an ICC-based %s image and keeps its colour space object identical',
+    async (_label, n, make) => {
+      const input = await makePdfWithIccImage(await make(), n)
+      const before = findImages(await PDFDocument.load(input))[0]
+      const csBefore = before?.stream.dict.get(PDFName.of('ColorSpace'))
+      const result = await pdfAdapter.slim(input, {
+        plan: 'crash',
+        targetBytes: Math.floor(input.length / 2),
+      })
+      expect(result.outcome.ok).toBe(true)
+      const output = result.output as Uint8Array
+      expect(output.length).toBeLessThan(input.length)
+      const after = findImages(await PDFDocument.load(output))[0]
+      // Same ICC stream object reference (not a Device name), and the stream really was re-encoded.
+      expect(after?.stream.dict.get(PDFName.of('ColorSpace'))?.toString()).toBe(
+        csBefore?.toString(),
+      )
+      expect(after?.stream.dict.lookup(PDFName.of('ColorSpace'))).toBeInstanceOf(PDFArray)
+      expect(after?.bytes).toBeLessThan(before?.bytes ?? 0)
+      const meta = await sharp(Buffer.from(after?.stream.contents ?? new Uint8Array())).metadata()
+      expect(meta.channels).toBe(n)
+    },
+  )
+
+  it('leaves an ICC-based CMYK (/N 4) image untouched and keeps the original', async () => {
+    const input = await makePdfWithIccImage(await photoJpeg(900, 900), 4)
+    const result = await pdfAdapter.slim(input, { plan: 'crash' })
+    expect(result.output).toBeNull()
+    expect(result.outcome.ok && result.outcome.method).toMatch(/no images it can safely re-encode/)
+  })
+
+  it('leaves an ICC-tagged image whose JPEG channel count disagrees with /N untouched', async () => {
+    const input = await makePdfWithIccImage(await grayJpeg(800, 800), 3)
+    const result = await pdfAdapter.slim(input, { plan: 'crash' })
+    expect(result.output).toBeNull()
   })
 
   it('slims every image in a multi-image PDF', async () => {

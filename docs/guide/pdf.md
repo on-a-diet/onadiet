@@ -114,10 +114,14 @@ Other in-spec filters are deliberately deferred:
 
 **"Simply slimmable" images only.** To avoid ever corrupting a file, `slim` re-encodes only plain,
 single-filter `DCTDecode` (JPEG) images, written either as `/Filter /DCTDecode` or as the equivalent
-one-element array `/Filter [ /DCTDecode ]`, in a `DeviceGray` or `DeviceRGB` colorspace with no decode
-parameters, soft-mask, color-key mask, or `/Decode` remap. Riskier images — ICCBased, Indexed, CMYK, masked, or losslessly-stored
-photos — are **left untouched**. Faithful handling of those, and the lossless-photo → JPEG recode, are
-planned rather than active today.
+one-element array `/Filter [ /DCTDecode ]`, in a `DeviceGray` or `DeviceRGB` colorspace, or in an
+`ICCBased` colorspace with one (gray) or three (RGB) components, with no decode parameters, soft-mask,
+color-key mask, or `/Decode` remap. Scanned reports very often tag every page JPEG with an embedded ICC
+profile; those images are slimmed too, and the image keeps its `/ColorSpace` entry (the same profile object)
+exactly as it was — only the image data is replaced. Riskier images — ICCBased CMYK (four components),
+Indexed, Separation, DeviceN, Lab, CalRGB/CalGray, masked, or losslessly-stored photos — are **left
+untouched**. Faithful handling of those, and the lossless-photo → JPEG recode, are planned rather than
+active today.
 
 The engine ships with a permissive, in-house encoding path (pdf-lib for parse/rebuild, sharp/mozjpeg for
 image work). Copyleft engines such as Ghostscript, pngquant, and `jbig2enc` are **never bundled**; if

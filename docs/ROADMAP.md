@@ -400,7 +400,7 @@ receipt method, `levers`/`hasSignature`/`slimmable` coverage). **Deferred:**
 
 - _minor_ · **FlateDecode-photo → JPEG recode** (the ladder's last tier in the [PDF guide](./guide/pdf.md)) is not implemented — v0.1 slims **DCTDecode images only**; a lossless-stored photo isn't recoded yet. The recode ladder tier stays dormant for real PDFs. → post-v0.1 (needs zlib-inflate + raw-sample colorspace handling).
 - _minor_ · Performance/memory: `buildImageLevers` decodes + retains every slimmable image's raster at once (each capped at 100 MP), and SizeSearch evaluates the **full plan grid** per image (encode+decode+resample+SSIM per candidate) — expensive on large/many images (CI needs a raised test timeout). Bound total pixels / batch the search / coarse-to-fine the grid. → post-v0.1 (fine for typical local use).
-- _minor_ · ICCBased / Indexed / CMYK / Separation images are **skipped** (not slimmed) to avoid colorspace shift. Faithful handling (keep ICC profile / convert correctly) would recover that coverage. → post-v0.1.
+- _minor_ · ICCBased / Indexed / CMYK / Separation images are **skipped** (not slimmed) to avoid colorspace shift. **Done:** ICC-based RGB and gray (`/N 3`, `/N 1`) JPEGs are now slimmed with their `/ColorSpace` kept as is. **Still deferred:** ICC-based CMYK, Indexed, Separation, DeviceN, Lab and CalRGB/CalGray images, which need a faithful conversion. → post-v0.1.
 
 **Dependency bumps (2026-07, taking over two Dependabot PRs).** Taken (gate green): CI actions →
 `checkout@v7` / `pnpm/action-setup@v6` / `setup-node@v6.4.0`; `vite ^7 → ^8` (vitest 4 peers `vite ^8`);

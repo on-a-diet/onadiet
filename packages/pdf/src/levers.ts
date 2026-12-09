@@ -7,7 +7,7 @@
  * `quality:scale`; `recodeToJpeg` is not part of the key because the codec always emits JPEG, so recode
  * variants of the same operating point are identical.
  *
- * Only {@link PdfImage.slimmable} images (single-filter DCTDecode, Device gray/RGB, no decode parameters,
+ * Only {@link PdfImage.slimmable} images (single-filter DCTDecode, Device or ICC-based gray/RGB, no decode parameters,
  * mask, or decode remap) are handled —
  * others are skipped and left untouched (re-encoding them would risk silent corruption).
  */
@@ -46,7 +46,9 @@ export async function buildImageLevers(
     } catch {
       continue // unreadable (corrupt) — leave the image untouched
     }
-    if (raster.channels !== 1 && raster.channels !== 3) continue // gray/RGB only
+    // The image keeps its /ColorSpace, so the JPEG must really have that many channels (a gray JPEG under an
+    // RGB colorspace, or the reverse, is malformed — leave it untouched).
+    if (raster.channels !== image.colorComponents) continue
 
     const cache = new Map<string, Promise<Candidate>>()
     const evaluate = (params: EncodeParams): Promise<Candidate> => {
