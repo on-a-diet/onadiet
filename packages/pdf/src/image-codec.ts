@@ -18,14 +18,23 @@ const MAX_INPUT_PIXELS = 100_000_000
 
 /**
  * Decode encoded image bytes (JPEG/PNG/…) into a raw raster. Wraps sharp failures as a typed error.
- * Grayscale sources are kept 1-channel (sharp otherwise expands them to 3-channel sRGB, which would triple a
- * grayscale scan's data and wreck its compression).
+ * Samples are returned exactly as stored, with no colour-profile conversion. Grayscale sources are kept
+ * 1-channel (sharp otherwise expands them to 3-channel sRGB, which would triple a grayscale scan's data and
+ * wreck its compression).
  */
 async function decode(bytes: Uint8Array): Promise<RasterImage> {
   try {
     const meta = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).metadata()
+    // CMYK JPEG data cannot be decoded without converting it (libvips always maps CMYK to sRGB). A PDF labels
+    // such data DeviceCMYK, which is never slimmed; under any gray/RGB colour space it is malformed. Refuse it,
+    // so the image is left untouched instead of being re-encoded as RGB under its old colour space.
+    if (meta.space === 'cmyk')
+      throw new Error('CMYK JPEG data is left as it is (decoding would convert it)')
     const gray = meta.channels === 1 || meta.space === 'b-w'
-    const pipeline = sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).raw()
+    // keepIccProfile: without it libvips converts the samples to sRGB through a profile embedded in the JPEG
+    // itself. PDF viewers ignore that profile (the PDF's /ColorSpace decides what the samples mean), so the
+    // stored sample values are what must be compared and re-encoded, unconverted.
+    const pipeline = sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).keepIccProfile().raw()
     // `data`/`info` types are INFERRED from toBuffer's return — no `sharp.OutputInfo` annotation. sharp
     // 0.34 exposed its types via `declare namespace sharp` (so `sharp.OutputInfo` resolved); 0.35 dropped
     // the namespace for named type exports, which broke that reference. Inference works on both.

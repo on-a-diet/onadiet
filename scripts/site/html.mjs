@@ -5,6 +5,14 @@
 // tags assembled by scripts, CDATA, or markup the site does not use. Comments and <script> bodies
 // are removed before tags are scanned, so a commented-out tag is ignored.
 
+/** The not-found page the host serves for unknown paths: not a published page (no canonical, no sitemap). */
+export const NOT_FOUND_PAGE = '404.html'
+
+/** The published pages among a list of site/ file names: every top-level .html except the 404 page. */
+export function publishedPages(files) {
+  return files.filter((f) => f.endsWith('.html') && f !== NOT_FOUND_PAGE)
+}
+
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
 
 export function decodeEntities(s) {

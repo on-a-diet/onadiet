@@ -83,13 +83,15 @@ Size strings accept decimal + binary units (`5mb`, `500kb`, `2.5 MiB`, bare byte
 
 ### Exit codes
 
-| Code  | Meaning                  | Examples                                                                                                     |
-| ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| **0** | Success                  | slim/weigh/plan OK, `check` PASS, folder budget fit.                                                         |
-| **1** | Target / gate failed     | `TARGET_INFEASIBLE`; `check` FAIL; folder `--to-total` infeasible or overran.                                |
-| **2** | Processing error         | encrypted/unsupported input, aborted/timeout, read/write failure, `--max-input` exceeded.                    |
-| **3** | Invalid usage            | bad flags, unknown plan, invalid size, folder given a bare `--to`, `check` with no budget.                   |
-| **4** | Unsafe operation blocked | signed PDF (without `--force`), would overwrite the original, `--out` is a symlink or inside the input tree. |
+| Code  | Meaning                  | Examples                                                                                                                                                                                          |
+| ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0** | Success                  | slim/weigh/plan OK, `check` PASS, folder budget fit.                                                                                                                                              |
+| **1** | Target / gate failed     | `TARGET_INFEASIBLE`; `check` FAIL; folder `--to-total` infeasible (even with an unreadable file) or overran.                                                                                      |
+| **2** | Processing error         | encrypted/unsupported input, aborted/timeout, read/write failure (in folder mode: any file that could not be read, staged or written, `totals.failed > 0`), `--max-input` exceeded (single file). |
+| **3** | Invalid usage            | bad flags, unknown plan, invalid size, folder given a bare `--to`, `check` with no budget.                                                                                                        |
+| **4** | Unsafe operation blocked | signed PDF (without `--force`), would overwrite the original, `--out` is a symlink or inside the input tree.                                                                                      |
+
+Folder mode: a file that fails to be read, staged or written (`unreadable`, `unreadable directory`, `stage failed`, `write failed`) is a `skipped` manifest entry with `failed: true`, counted in `totals.failed` (a subset of `totals.skipped`), and makes the run exit 2 (`ok: false` in `--json`), after the report lists every file. Refusals (signed PDF copied through), kept/copied files, filtered-out files, `--max-input` skips, unknown types, unsafe output paths and name collisions do not fail the run. With `--to-total`, a failed file takes precedence over `fit` and `overran` (exit 2).
 
 The bin sets `process.exitCode` (never calls `process.exit()`), so piped output is never truncated.
 
@@ -161,7 +163,7 @@ The extension interfaces (implement one to add a subject/codec/metric):
 - **`ssimMetric: QualityMetric`** — mean SSIM over 8×8 luma blocks (Wang et al. 2004).
 - **`throwIfAborted(signal?): void`** — throws a typed `ABORTED` if the signal aborted.
 
-Supporting types (also exported): `RasterImage`, `EncodeParams`, `ImageFormat`, `Candidate`, `ImageLever`, `Ladder`, `SlimConstraints`, `SearchResult`, `ImageDecision`, `SlimOutcomeKind`, plus plan-tuning helpers (`tuningForPlan`, `ladderForPlan`, `provisionalFloor`) and the pure folder helpers (`matchGlob`, `includeExclude`, `isSafeRelativePath`, `outputRelPath`, `aggregateFolder`, `classifyByExtension`, `weighFolder`, `checkFolder`, and their `Folder*` result types).
+Supporting types (also exported): `RasterImage`, `EncodeParams`, `ImageFormat`, `Candidate`, `ImageLever`, `Ladder`, `SlimConstraints`, `SearchResult`, `ImageDecision`, `SlimOutcomeKind`, plus plan-tuning helpers (`tuningForPlan`, `ladderForPlan`, `provisionalFloor`) and the pure folder helpers (`matchGlob`, `includeExclude`, `isSafeRelativePath`, `outputRelPath`, `aggregateFolder` (counts `failed` entries into `FolderTotals.failed`; `FolderFileEntry.failed?: true` marks a file that could not be read, staged or written), `classifyByExtension`, `weighFolder`, `checkFolder`, and their `Folder*` result types).
 
 ### Adapters: `pdf` / `image` / `svg`
 
@@ -214,6 +216,6 @@ Honest notes about what the engine does and doesn't do today:
 2. **`checkup` reports a static list**, not a live PATH probe — no engine detection is implemented yet.
 3. **Optional copyleft engines (Ghostscript / pngquant) are not wired** — by policy they'd be optional PATH-detected adapters; today `keto`/`crash` use only the in-house sharp/mozjpeg path.
 4. **Format switching is image-only** — PDFs always emit JPEG (the only lossy filter valid inside a PDF); the PDF codec ignores `format`.
-5. **PDF `slim` only touches "simply slimmable" images** — plain single-filter DCTDecode (the bare name or the one-element array `[ /DCTDecode ]`) in DeviceGray/DeviceRGB with no decode parameters and no mask/decode remap; anything riskier is left untouched to avoid silent corruption. When nothing was re-encoded, the receipt's `method` says why: `kept original (no images it can safely re-encode)` or `kept original (couldn't make the existing images smaller within the plan's settings)`.
+5. **PDF `slim` only touches "simply slimmable" images** — plain single-filter DCTDecode (the bare name or the one-element array `[ /DCTDecode ]`) in DeviceGray/DeviceRGB, or ICCBased gray/RGB (`/N 1` or `/N 3`, profile kept as is), with no decode parameters and no mask/decode remap; anything riskier is left untouched to avoid silent corruption. When nothing was re-encoded, the receipt's `method` says why: `kept original (no images it can safely re-encode)` or `kept original (couldn't make the existing images smaller within the plan's settings)`.
 6. **`--force` does two things** — proceeds on a signed PDF **and** drops the quality floor to `0`.
 7. **Safety invariants (always):** never overwrites the original, never writes a larger file (keeps the original instead), writes atomically (temp + rename), and folder output must live outside the input tree.

@@ -401,3 +401,36 @@ test('pixel data of the wrong size is rejected', () => {
     /expected \d+/,
   )
 })
+
+test('a missing 404.html is reported: without it the host answers 200 for any unknown path', () => {
+  expectProblem(
+    mutated((dir) => rmSync(path.join(dir, '404.html'))),
+    /^404\.html: cannot read/,
+  )
+})
+
+test('a 404.html without robots noindex is rejected', () => {
+  expectProblem(
+    mutated(edit('404.html', (h) => h.replace('<meta name="robots" content="noindex" />', ''))),
+    /^404\.html: no <meta name="robots" content="noindex">/,
+  )
+})
+
+test('the noindex rule matches whole tokens, in any case and order', () => {
+  const swap = (content) =>
+    mutated(
+      edit('404.html', (h) =>
+        h.replace(
+          '<meta name="robots" content="noindex" />',
+          `<meta content="${content}" name="robots" />`,
+        ),
+      ),
+    )
+  assert.deepEqual(swap('nofollow, NOINDEX'), [])
+  expectProblem(swap('noindex-ish'), /^404\.html: no <meta name="robots" content="noindex">/)
+})
+
+test('404.html is not held to the published-page rules (no canonical, preview tags or sitemap entry)', () => {
+  const problems = checkSite({ repoRoot: ROOT })
+  assert.ok(!problems.some((l) => l.includes('404')), problems.join('\n'))
+})

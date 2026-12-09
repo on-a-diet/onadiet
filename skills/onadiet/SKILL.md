@@ -65,7 +65,8 @@ like:
 
 Interpret it like this:
 
-- **`ok: false`** → onadiet couldn't proceed; **no file was written**. Engine
+- **`ok: false`** → onadiet couldn't proceed; **no file was written** (a folder run is the exception: see
+  below — `ok: false` there means the run exited 2 after writing the other files). Engine
   outcomes (signed PDF, target infeasible) carry `reason` + `detail`; input/IO errors
   (unsupported type, unreadable file, over `--max-input`, would-overwrite) carry a
   single `error` string instead. Report whichever is present.
@@ -110,6 +111,7 @@ A folder run reports per-file results plus totals — the overall before/after l
     "kept": 1,
     "refused": 0,
     "skipped": 0,
+    "failed": 0,
     "inputBytes": 575837,
     "outputBytes": 338496,
     "savedBytes": 237341,
@@ -123,6 +125,14 @@ through untouched) · `kept` (already smallest) · **`refused`** (original copie
 through untouched — e.g. a **signed/encrypted PDF**, or a per-file target that's
 infeasible) · `skipped` (e.g. over `--max-input`). Watch `totals.refused` to catch
 signed PDFs that passed through in a batch.
+
+A file that could not be read, staged or written (or a directory that could not be
+listed) is listed as `skipped` with **`failed: true`** (for example `reason:
+"unreadable"` or `"unreadable directory"`) and counted in **`totals.failed`** (a
+subset of `skipped`). **Any failed file makes the whole run exit 2 and `ok: false`**:
+the other files were still processed and written, so `ok: false` with
+`totals.failed > 0` is not "nothing written". Refusals, kept files, `--max-input`
+skips and name collisions are not failures and keep exit 0.
 
 ## Common tasks
 
