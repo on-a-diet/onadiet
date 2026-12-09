@@ -175,16 +175,18 @@ describe('pdfAdapter.slim — honest non-success', () => {
     }
   })
 
-  it('says when it tried the images but could not beat them within the quality floor', async () => {
+  it('says when it tried the images but could not make them smaller', async () => {
     // A JPEG already crushed to quality 10: lowcarb's gentle re-encodes only come out bigger.
     const input = await makePdfWithImage(await bigJpeg(400, 400, 10))
+    // Control: the image IS eligible, so this exercises the "tried and couldn't" path, not "no images".
+    expect(findImages(await PDFDocument.load(input))[0]?.slimmable).toBe(true)
     const result = await pdfAdapter.slim(input, { plan: 'lowcarb' })
     expect(result.outcome.ok).toBe(true)
     expect(result.output).toBeNull()
     if (result.outcome.ok) {
       expect(result.outcome.keptOriginal).toBe(true)
       expect(result.outcome.method).toBe(
-        "kept original (couldn't beat the existing images within the plan's quality floor)",
+        "kept original (couldn't make the existing images smaller within the plan's settings)",
       )
     }
   })

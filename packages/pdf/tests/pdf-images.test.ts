@@ -59,6 +59,13 @@ describe('pdf image enumeration', () => {
       dict.set(PDFName.of('DecodeParms'), doc.context.obj({ ColorTransform: 0 }))
     })
     expect(findImages(await PDFDocument.load(withParms))[0]?.slimmable).toBe(false)
+
+    // The array form that pairs with [ /DCTDecode ], carrying a real dict, is rejected the same way.
+    const arrayParms = await makePdfWithEditedImage(await photoJpeg(300, 300), (dict, doc) => {
+      dict.set(PDFName.of('Filter'), doc.context.obj([PDFName.of('DCTDecode')]))
+      dict.set(PDFName.of('DecodeParms'), doc.context.obj([{ ColorTransform: 0 }]))
+    })
+    expect(findImages(await PDFDocument.load(arrayParms))[0]?.slimmable).toBe(false)
   })
 })
 
