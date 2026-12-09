@@ -6,7 +6,7 @@
  * supplies the real {@link nodePorts} and does the process wiring. The engine is bundled so `npm i -g onadiet`
  * is self-contained (only sharp + pdf-lib are external native/runtime deps).
  */
-import { VERB_COMMANDS } from './args'
+import { VERB_COMMANDS } from './spec'
 
 export { run, HELP, type RunResult } from './run'
 export { nodePorts, type CliPorts } from './ports'

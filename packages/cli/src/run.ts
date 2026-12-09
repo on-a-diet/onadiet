@@ -22,6 +22,7 @@ import {
 import { pdfAdapter } from '@onadiet/pdf'
 import { imageAdapter, sniffImageFormat, extensionFor } from '@onadiet/image'
 import { svgAdapter } from '@onadiet/svg'
+import { completionScript } from './completion'
 import { parseArgs, type Options, type RunCommand } from './args'
 import type { CliPorts } from './ports'
 import { runFolder, listFiles, type DecideFile, type FolderOptions } from './folder'
@@ -68,6 +69,8 @@ export async function run(argv: readonly string[], ports: CliPorts): Promise<Run
     switch (parsed.kind) {
       case 'help':
         return { code: 0, output: HELP }
+      case 'completion':
+        return { code: 0, output: completionScript(parsed.shell) }
       case 'usage-error':
         return { code: 3, output: `${parsed.message}\n\n${HELP}` }
       case 'checkup':

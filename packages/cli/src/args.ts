@@ -4,6 +4,7 @@
  */
 import { DIET_PLANS, OnadietError, parseSize, resolvePlan } from '@onadiet/core'
 import type { DietPlan, FormatRequest } from '@onadiet/core'
+import { FORMAT_VALUES, SHELLS, VERB_COMMANDS, type Shell } from './spec'
 
 /** The verbs that operate on a file (the bare path defaults to `slim`). */
 export type RunCommand = 'slim' | 'weigh' | 'plan' | 'check'
@@ -47,6 +48,7 @@ export interface Options {
 export type Parsed =
   | { readonly kind: 'help' }
   | { readonly kind: 'checkup'; readonly json: boolean }
+  | { readonly kind: 'completion'; readonly shell: Shell }
   | { readonly kind: 'usage-error'; readonly message: string }
   | {
       readonly kind: 'run'
@@ -55,11 +57,8 @@ export type Parsed =
       readonly options: Options
     }
 
-/** The sub-commands (single source of truth; re-exported as `COMMANDS`). */
-export const VERB_COMMANDS = ['weigh', 'plan', 'check', 'checkup'] as const
 const VERBS = new Set<string>(VERB_COMMANDS)
 const SIZE_FLAGS = new Set(['--to', '--under', '--goal'])
-const FORMAT_VALUES = new Set<FormatRequest>(['keep', 'auto', 'jpeg', 'png', 'webp', 'avif'])
 
 export function parseArgs(argv: readonly string[]): Parsed {
   const first = argv[0]
@@ -179,6 +178,15 @@ export function parseArgs(argv: readonly string[]): Parsed {
     return { kind: 'checkup', json }
   }
 
+  if (head === 'completion') {
+    const shell = positionals[1]
+    if (shell === undefined || !(SHELLS as readonly string[]).includes(shell)) {
+      return usageError(`completion needs a shell: ${SHELLS.join(' or ')}.`)
+    }
+    if (positionals.length > 2) return usageError(`unexpected argument "${positionals[2]}"`)
+    return { kind: 'completion', shell: shell as Shell }
+  }
+
   const command: RunCommand = head !== undefined && VERBS.has(head) ? (head as RunCommand) : 'slim'
   const fileIndex = command === 'slim' ? 0 : 1
   const file = positionals[fileIndex]
@@ -248,7 +256,7 @@ function isPlan(value: string): value is DietPlan {
 }
 
 function isFormat(value: string): value is FormatRequest {
-  return (FORMAT_VALUES as ReadonlySet<string>).has(value)
+  return (FORMAT_VALUES as readonly string[]).includes(value)
 }
 
 function usageError(message: string): Parsed {
