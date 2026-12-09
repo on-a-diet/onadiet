@@ -472,9 +472,14 @@ class Meter {
 class Yielder {
   private last = Date.now()
 
+  /** Whether `YIELD_AFTER_MS` have passed since the last yield: cheap enough to ask after every operator. */
+  due(): boolean {
+    return Date.now() - this.last >= YIELD_AFTER_MS
+  }
+
   /** Yield now if `YIELD_AFTER_MS` have passed since the last yield (or always, with `force`). */
   async maybe(signal: AbortSignal | undefined, force = false): Promise<void> {
-    if (!force && Date.now() - this.last < YIELD_AFTER_MS) return
+    if (!force && !this.due()) return
     await new Promise<void>((resolve) => setImmediate(resolve))
     this.last = Date.now()
     throwIfAborted(signal)
@@ -487,7 +492,6 @@ const YIELD_AFTER_MS = 10
 /** Walks one page's content (and the forms it draws), recording the lowest measured ppi per image. */
 class PageWalker {
   readonly measured = new Map<string, number>()
-  private operators = 0
 
   constructor(
     private readonly reader: DocumentReader,
@@ -508,8 +512,7 @@ class PageWalker {
     let ctm = start
     const stack: Matrix[] = []
     for (const { operator, operands, operandCount } of scanOperators(bytes)) {
-      this.operators += 1
-      if ((this.operators & 0x3ff) === 0) await this.yielder.maybe(this.signal)
+      if (this.yielder.due()) await this.yielder.maybe(this.signal)
       if (operator === 'q') {
         if (stack.length >= MAX_GRAPHICS_STATE_DEPTH) {
           throw new UnreadablePage('state nested too deep')

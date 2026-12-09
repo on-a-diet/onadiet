@@ -275,8 +275,9 @@ counts 64 times its compressed size, at most 32 MiB), 100,000 form
 invocations, and 5,000,000 structural units (a page-tree node, a resource entry, a reachable-image iteration, an
 array entry). The `/XObject` name table and reachable-image set are built once per dictionary, however many
 pages share it. When the document budget is spent, measurement stops and every image is assumed (so, under a
-minimum, none is downscaled). Measurement hands control back to the event loop regularly, so `--timeout` (or an
-`AbortSignal.timeout`) cancels it mid-way. A form chain nested past depth 8 makes every page that reaches it
+minimum, none is downscaled). Measurement hands control back to the event loop at least every 10 ms (checked after every
+operator), so `--timeout` (or an `AbortSignal.timeout`) cancels it mid-way; more than 4,096 operands before one
+operator, which no real content has, makes the page unreadable, so the gap between two checks stays short. A form chain nested past depth 8 makes every page that reaches it
 unreadable, so an image drawn only beyond that depth is assumed too. Names are matched as plain strings against the resource dictionary's own keys, so
 nothing from a content stream is interned into a shared name table.
 

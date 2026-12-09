@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ContentStreamError, scanOperators } from '../src/content-stream'
+import { ContentStreamError, MAX_PENDING_OPERANDS, scanOperators } from '../src/content-stream'
 
 const ops = (text: string | Uint8Array): { operator: string; operands: unknown[] }[] =>
   [...scanOperators(typeof text === 'string' ? Buffer.from(text, 'latin1') : text)].map((o) => ({
@@ -96,5 +96,21 @@ describe('scanOperators', () => {
     expect(op?.operands[0]).toEqual({ name: 'A'.repeat(127) })
     const [over] = [...scanOperators(Buffer.from(`/${'#41'.repeat(128)} Do`))]
     expect(over?.operands[0]).toEqual({ name: '', tooLong: true })
+  })
+})
+
+describe('scanOperators — operands before an operator', () => {
+  it(`accepts ${MAX_PENDING_OPERANDS} operands before one operator and refuses one more`, () => {
+    const run = (n: number): string => `${'1 '.repeat(n)}n`
+    expect(ops(run(MAX_PENDING_OPERANDS)).map((o) => o.operator)).toEqual(['n'])
+    expect(() => ops(run(MAX_PENDING_OPERANDS + 1))).toThrow(ContentStreamError)
+  })
+
+  it('refuses a long run of names, strings or nulls the same way', () => {
+    for (const operand of ['/A ', '(a) ', 'null ']) {
+      expect(() => ops(`${operand.repeat(MAX_PENDING_OPERANDS + 1)}n`), operand).toThrow(
+        ContentStreamError,
+      )
+    }
   })
 })

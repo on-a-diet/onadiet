@@ -31,6 +31,11 @@ export class ContentStreamError extends Error {
 const MAX_NESTING = 64
 /** Operands kept per operator; more are counted but dropped, which later makes the operator unusable. */
 const MAX_OPERANDS = 64
+/**
+ * Operands allowed before an operator. No real operator takes more than a few dozen; a longer run is
+ * malformed, and stopping there keeps the time between two operators (where the caller can pause) short.
+ */
+export const MAX_PENDING_OPERANDS = 4096
 const MAX_KEYWORD = 64
 
 const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
@@ -221,6 +226,7 @@ export function* scanOperators(bytes: Uint8Array): Generator<ScannedOperator> {
     const operand = readObject(0)
     if (operand !== undefined) {
       operandCount += 1
+      if (operandCount > MAX_PENDING_OPERANDS) throw new ContentStreamError('too many operands')
       if (operands.length < MAX_OPERANDS) operands.push(operand)
       continue
     }
@@ -229,6 +235,7 @@ export function* scanOperators(bytes: Uint8Array): Generator<ScannedOperator> {
     const word = readRegular()
     if (NUMBER.test(word)) {
       operandCount += 1
+      if (operandCount > MAX_PENDING_OPERANDS) throw new ContentStreamError('too many operands')
       if (operands.length < MAX_OPERANDS) operands.push(Number(word))
       continue
     }
@@ -236,6 +243,7 @@ export function* scanOperators(bytes: Uint8Array): Generator<ScannedOperator> {
       skipInlineImage()
     } else if (word === 'true' || word === 'false' || word === 'null') {
       operandCount += 1
+      if (operandCount > MAX_PENDING_OPERANDS) throw new ContentStreamError('too many operands')
       if (operands.length < MAX_OPERANDS) operands.push(null)
       continue
     } else {

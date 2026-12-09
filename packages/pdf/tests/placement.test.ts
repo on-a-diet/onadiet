@@ -1020,6 +1020,31 @@ describe('measurePlacements — edge figures', () => {
 })
 
 describe('measurePlacements — inflated output is metered and measurement yields', () => {
+  it('hands control back while one stream holds few operators with long operand runs', async () => {
+    // 400 operators, each after 4,000 numbers: seconds of tokenizing with too few operators for a count-based
+    // pause. A clock check after every operator still yields several times.
+    const doc = await PDFDocument.create()
+    const image = await doc.embedJpg(await flat(100, 100))
+    const page = doc.addPage([612, 792])
+    const body = `${'1 '.repeat(4000)}n\n`.repeat(400)
+    page.node.set(
+      PDFName.of('Contents'),
+      doc.context.register(
+        doc.context.stream(deflateSync(Buffer.from(body)), { Filter: 'FlateDecode' }),
+      ),
+    )
+    page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: image.ref } }))
+    const reloaded = await PDFDocument.load(await doc.save())
+    const yields = vi.spyOn(globalThis, 'setImmediate')
+    try {
+      await measurePlacements(reloaded, findImages(reloaded))
+      // One forced yield per page; the rest come from the clock check between operators.
+      expect(yields.mock.calls.length).toBeGreaterThanOrEqual(3)
+    } finally {
+      yields.mockRestore()
+    }
+  })
+
   /** A stream of `length` spaces, deflated: tiny on disk, the cap when inflated. */
   const spaces = (length: number): Buffer => deflateSync(Buffer.alloc(length, 0x20), { level: 9 })
 
