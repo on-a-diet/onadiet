@@ -12,6 +12,7 @@ measured perceptual-quality floor, with an honest before/after receipt.
 - [Where the savings come from](#where-the-savings-come-from)
 - [The size search](#the-size-search)
 - [The quality floor](#the-quality-floor)
+- [The readability floor](#the-readability-floor)
 - [Plans for PDF](#plans-for-pdf)
 - [Architecture and seams](#architecture-and-seams)
 - [Outcomes and error codes](#outcomes-and-error-codes)
@@ -184,13 +185,15 @@ _why_:
 
 - **Respect the floor by default.** If the target can't be reached without dropping below the floor, don't.
   A blurry file is never secretly shipped to hit a number.
-- **Floor-bound** — the floor is the binding constraint: a floorless run (same ladder) _would_ have reached
-  the target. The engine returns the closest floor-holding size and points you at `crash` / `--force`.
+- **Floor-bound** — a floor (SSIM or the [readability floor](#the-readability-floor)) is the binding
+  constraint: a run without either (same ladder) _would_ have reached
+  the target. The engine returns the closest floor-holding size and points you at a more aggressive plan
+  (`keto` / `crash`) or a higher target.
 - **Structurally infeasible** — infeasible even floorless: the content is incompressible enough, or the
   fixed (non-image) bytes alone exceed the target, that this ladder can't reach it. Loosening the floor
   won't help, and the message says so rather than blaming the floor.
-- **Opt out** — the `crash` plan (or an explicit `--force`) removes the floor to chase the target, still
-  reporting the measured quality drop honestly.
+- **Opt out** — the `crash` plan, or `--force` on any plan (it sends a floorless `request.floor: 0`), removes
+  both floors to chase the target, still reporting the measured quality drop honestly.
 
 Because the size search is **pure** — it drives an injected codec and metric, with no I/O — the entire
 decision engine is unit-testable against a fake adapter with a known cost curve: convergence, floor
@@ -214,12 +217,115 @@ presentation deck, they bound the achievable reduction monotonically:
 | Plan       | SSIM floor | Reduction on the 9 MB / 224-image deck |
 | ---------- | ---------- | -------------------------------------- |
 | `cleanse`  | 1.0        | ~0% (lossless no-op today — see below) |
-| `lowcarb`  | 0.96       | ~10%                                   |
-| `balanced` | 0.90       | ~47%                                   |
-| `keto`     | 0.80       | ~59%                                   |
+| `lowcarb`  | 0.96       | ~6%                                    |
+| `balanced` | 0.90       | ~37%                                   |
+| `keto`     | 0.80       | ~48%                                   |
 | `crash`    | 0          | ~64%                                   |
 
-The monotonic ordering confirms the ladder is calibrated, not guessed.
+The monotonic ordering confirms the ladder is calibrated, not guessed. These are measured with the
+[readability floor](#the-readability-floor) applied; this deck's slide images are mostly near or under the
+minimum resolutions already, so they are re-encoded but not downscaled, which is why `lowcarb`, `balanced` and
+`keto` save less than the SSIM floor alone would allow.
+
+## The readability floor
+
+SSIM is a mean over a whole image, so it cannot see fine print being smudged: 6-pt text is a tiny share of a
+page, and a downscaled scan can hold a high mean SSIM while its digits stop being legible. So, **on top of the
+SSIM floor** (which is unchanged), a PDF page image is never downscaled below a per-plan minimum **effective
+resolution**: pixels per inch at the size the image is drawn on the page.
+
+| Plan       | Minimum effective resolution |
+| ---------- | ---------------------------- |
+| `cleanse`  | none (never re-encodes)      |
+| `lowcarb`  | 200 ppi                      |
+| `balanced` | 150 ppi                      |
+| `keto`     | 120 ppi                      |
+| `crash`    | none (floorless by contract) |
+
+These minimums come from a measurement on 6-pt print drawn from full-page 300-ppi scans: at 200 ppi and above the
+page looks identical, 150 is slightly soft, 120 is fuzzy but the digits are still clear, 100 smudges digits, and
+75 is unreadable.
+
+How it applies:
+
+- **A page image is downscaled only when every drawing of it was measured; otherwise it is re-encoded at full
+  size.** An image whose placement is assumed (any fallback below), or that no page draws or reaches at all, still
+  gets the full-size re-encode and the quality steps, but never a smaller size, so a guess can never lower the
+  resolution the reader sees. Plans without a minimum (`crash`, `--force`) downscale as usual.
+- **Scale 1 is always allowed.** An image already below the minimum is still re-encoded, never downscaled further.
+- **Only downscaling is limited.** Quality steps at full size are held by the SSIM floor alone.
+- **The same ladder is evaluated.** A candidate under the minimum is dropped where the SSIM floor drops
+  candidates; nothing extra is encoded. When a byte target is unreachable only by going below the minimum, the
+  outcome is `TARGET_INFEASIBLE`, and the message names the readability floor (for example "keeping small print
+  readable (≥ 150 ppi)").
+- **Floorless lifts it too.** `--force` sends `request.floor: 0`, which removes both floors, as `crash` does. Any
+  other `request.floor` value changes only the SSIM floor, and the readability floor stays.
+- **PDF only.** Standalone images (`@onadiet/image`) and SVG have no readability floor yet.
+
+**How placement is measured.** onadiet reads each page's content stream (and the form XObjects it draws),
+follows the graphics state (`q`, `Q`, `cm`), and, at every `Do` of an image, takes the drawn width and height in
+inches from the current transformation matrix (scaled by the page's `UserUnit`). The effective resolution is the
+image's pixel size over its drawn size; an image drawn several times counts at its lowest. Rotation does not
+change it. Inline images and bytes inside strings and comments are skipped, not mistaken for drawings. This is
+bounded work on untrusted input: 32 MiB of decoded content per stream (decoded content is kept for reuse by the
+pages that share it, up to 128 MiB, and decoded again if it had to be dropped), form nesting depth 8, graphics-state nesting depth 4,096, and work budgets of 128 MiB
+scanned and 10,000 form invocations per page. One document-wide budget meters everything else too: 256 MiB scanned
+(an inflate attempt counts its compressed size plus the bytes it produces, every time it runs; a failed one
+counts 64 times its compressed size, at most 32 MiB), 100,000 form
+invocations, and 5,000,000 structural units (a page-tree node, a resource entry, a reachable-image iteration, an
+array entry). The `/XObject` name table and reachable-image set are built once per dictionary, however many
+pages share it. When the document budget is spent, measurement stops and every image is assumed (so, under a
+minimum, none is downscaled). Measurement hands control back to the event loop at least every 10 ms (checked after every
+operator), so `--timeout` (or an `AbortSignal.timeout`) cancels it mid-way; more than 4,096 operands before one
+operator, which no real content has, makes the page unreadable, so the gap between two checks stays short. A form chain nested past depth 8 makes every page that reaches it
+unreadable, so an image drawn only beyond that depth is assumed too. Names are matched as plain strings against the resource dictionary's own keys, so
+nothing from a content stream is interned into a shared name table.
+
+**The page tree is walked, not expanded.** onadiet follows the catalog's `/Pages` iteratively, visiting each node
+once, to a depth of 32 and at most 10,000 pages; `/Resources`, `/MediaBox` and `/CropBox` are inherited down the
+walked path, and `/UserUnit` is read from the page itself (it is not inheritable). A node reached twice (a shared
+subtree or a cycle), a tree over either cap, or a malformed node ends measurement, and every image is assumed.
+The cap is on purpose: a file a few kilobytes long can describe a page tree that expands to billions of pages.
+
+**Resolution is counted in whole ppi.** A 300-dpi A4 scan measures 299.97 ppi; at half size it is 149.985, which
+is 150 ppi in whole ppi and so meets `balanced`'s 150 ppi minimum. The search, the receipt and `--json` all compare
+and report the rounded number.
+
+**The pixel size comes from the decoded image.** The measured ppi rests on the pixel size, so an image whose
+decoded raster does not match its `/Width` and `/Height` (missing, zero or wrong) is left untouched on every plan,
+`crash` included, like an image whose colour channels do not match its colour space.
+
+**The full-page assumption.** If a placement cannot be measured, the image is assumed to fill its page (the
+larger of its MediaBox and CropBox, scaled by `UserUnit`) for the figure it reports, and, under a minimum, it is
+not downscaled at all. That applies to an image that is never drawn, and to every image reachable from a page whose content could not be
+read:
+
+- a filter other than none or a single `FlateDecode`, or decode parameters;
+- a stream over the size cap, or a `/Contents` entry that is not a stream;
+- malformed content (an unterminated string, dictionary, array or inline image, or runaway nesting);
+- a `cm` that is not exactly six finite numbers, a form `/Matrix` that is not six numbers, or a `Do` that does
+  not have exactly one name operand;
+- a name longer than 127 bytes, the PDF limit;
+- graphics-state nesting, form nesting or the invocation or scan budgets (per page or per document) exceeded; once
+  the document budget is spent, measurement stops and every image is assumed.
+
+A page whose own objects cannot be read at all (a `/UserUnit`, `/XObject` or form `/Resources` of the wrong type)
+may draw any image, so every image in the document also takes the full-page figure on those pages' envelope (the
+largest shorter side and the largest longer side among them, using the page's own `UserUnit` when it was readable)
+as a candidate. An image never found on any page is assumed to fill the document's largest page; a document
+with no pages gives no placement at all. An image with an unreadable page that might draw it is assumed even when
+it also has measured drawings; the lowest figure counts. A drawn size too large to represent is recorded as
+0 ppi, and a page box too small to invert counts as absent.
+
+**Known limit.** Images drawn only inside annotation appearance streams, tiling patterns, Type3 glyph procedures or
+soft-mask groups (an ExtGState `/SMask` `/G`) are not walked. An image used only there gets the full-page assumption; one also drawn normally takes the size it
+is drawn at normally, which can be higher than where it is drawn in those places.
+
+The receipt reports it: `readability: kept ≥ 150 ppi (lowest image 168 ppi)`. `--json` carries
+`readability: { minPpi?, lowestPpi, assumedPlacements }`, where `assumedPlacements` is how many re-encoded images
+used the full-page assumption (those were re-encoded at full size under a minimum). On a deck of slides whose images are already near or under the minimum, the floor
+stops most downscaling, so the savings are smaller than the SSIM floor alone would allow; the table above shows the
+measured effect.
 
 ## Plans for PDF
 
@@ -228,10 +334,10 @@ Each plan maps the canonical quality contract onto concrete PDF behaviour:
 | Plan       | Lossless | PDF behaviour                                                                                                                                                                                                                |
 | ---------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cleanse`  | ✓        | **Structural only** — dedup resources, object/xref streams, strip junk metadata, lossless re-deflate. Zero pixel change. _Currently a lossless no-op (see the caveat below): it keeps the original and reports it honestly._ |
-| `balanced` | —        | Default. Structural + sensible lossy image re-encode + downsample images above a screen-DPI threshold, holding a solid floor.                                                                                                |
-| `lowcarb`  | —        | Visually-lossless — hold a **strict** perceptual floor; smaller than cleanse, provably near-identical.                                                                                                                       |
-| `keto`     | —        | Aggressive — lower floor, more downsampling.                                                                                                                                                                                 |
-| `crash`    | —        | Tiny — floorless, maximum downsample, accepts visible loss. Still **standard PDF/JPEG** out.                                                                                                                                 |
+| `balanced` | —        | Default. Structural + sensible lossy image re-encode + downsample images, holding a solid SSIM floor and keeping images at or above 150 ppi.                                                                                 |
+| `lowcarb`  | —        | Visually-lossless — hold a **strict** perceptual floor and keep images at or above 200 ppi; smaller than cleanse, provably near-identical.                                                                                   |
+| `keto`     | —        | Aggressive — lower floor, more downsampling, images kept at or above 120 ppi.                                                                                                                                                |
+| `crash`    | —        | Tiny — floorless (no SSIM or readability floor), maximum downsample, accepts visible loss. Still **standard PDF/JPEG** out.                                                                                                  |
 
 > **`cleanse` is a no-op for PDF today.** Lossless structural re-optimization isn't wired yet, so `cleanse`
 > keeps the original (and returns `TARGET_INFEASIBLE` if you also give it a byte target).
@@ -297,7 +403,8 @@ New to the tool? Start with [`./getting-started.md`](./getting-started.md).
   (no write).
 
 Common flags: `--plan`, `--to` / `--under` / `--goal`, `--out`, `--allow-signed`, `--json`, `--force`.
-Note that `--force` (and `--allow-signed`) proceeds on a signed PDF **and** drops the quality floor to `0`.
+Note that `--force` (and `--allow-signed`) proceeds on a signed PDF **and** drops the quality floors: the SSIM
+floor goes to `0` and the readability floor is lifted.
 
 For the complete command and flag reference, see [`./cli.md`](./cli.md). For the project overview, see the
 [root README](../../README.md).

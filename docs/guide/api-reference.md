@@ -60,24 +60,24 @@ The binary is **`diet`** (alias `onadiet`). Everything accepts `--json` for a st
 
 ### Options
 
-| Flag(s)                                | Argument                                  | Meaning                                                                                              |
-| -------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `--to` / `--under` / `--goal`          | size                                      | Whole-file byte target (single file). On a folder → usage error.                                     |
-| `--to-each`                            | size                                      | Folder: per-file byte target.                                                                        |
-| `--to-total`                           | size                                      | Folder: whole-tree budget (sweeps for the gentlest plan that fits).                                  |
-| `--max`                                | size                                      | `check`: per-file budget.                                                                            |
-| `--max-total`                          | size                                      | `check`: whole-tree budget (also a single file's budget).                                            |
-| `--plan`                               | `cleanse\|balanced\|lowcarb\|keto\|crash` | Quality plan (default `balanced`).                                                                   |
-| `--format`                             | `keep\|auto\|jpeg\|png\|webp\|avif`       | Image output format (default `keep`; ignored for PDFs).                                              |
-| `--fast`                               | —                                         | Encode once at the plan's nominal quality; skip the size search. Mutually exclusive with any target. |
-| `--max-input`                          | size (>0)                                 | Skip/reject any input larger than this (stat-based, before reading — a memory guard).                |
-| `--timeout`                            | ms                                        | Abort a run longer than this (one deadline for the whole run).                                       |
-| `--concurrency` / `--jobs`             | n (≥0) or `auto`                          | Folder: max files in parallel (`0`/`auto` → `min(cores−1, 8)`).                                      |
-| `--out`                                | dir                                       | Output directory (default: sibling `<name>.diet.<ext>` / `<dir>.diet/`).                             |
-| `--force` / `--allow-signed`           | —                                         | Proceed on a signed PDF **and** drop the quality floor (`floor = 0`).                                |
-| `--include` / `--exclude`              | comma-glob list                           | Folder: only / skip files matching globs (exclude wins).                                             |
-| `--copy-unknown` / `--no-copy-unknown` | —                                         | Folder: copy (default) or skip unrecognized files.                                                   |
-| `--json`                               | —                                         | Emit a stable JSON object on stdout.                                                                 |
+| Flag(s)                                | Argument                                  | Meaning                                                                                                            |
+| -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `--to` / `--under` / `--goal`          | size                                      | Whole-file byte target (single file). On a folder → usage error.                                                   |
+| `--to-each`                            | size                                      | Folder: per-file byte target.                                                                                      |
+| `--to-total`                           | size                                      | Folder: whole-tree budget (sweeps for the gentlest plan that fits).                                                |
+| `--max`                                | size                                      | `check`: per-file budget.                                                                                          |
+| `--max-total`                          | size                                      | `check`: whole-tree budget (also a single file's budget).                                                          |
+| `--plan`                               | `cleanse\|balanced\|lowcarb\|keto\|crash` | Quality plan (default `balanced`).                                                                                 |
+| `--format`                             | `keep\|auto\|jpeg\|png\|webp\|avif`       | Image output format (default `keep`; ignored for PDFs).                                                            |
+| `--fast`                               | —                                         | Encode once at the plan's nominal quality; skip the size search. Mutually exclusive with any target.               |
+| `--max-input`                          | size (>0)                                 | Skip/reject any input larger than this (stat-based, before reading — a memory guard).                              |
+| `--timeout`                            | ms                                        | Abort a run longer than this (one deadline for the whole run).                                                     |
+| `--concurrency` / `--jobs`             | n (≥0) or `auto`                          | Folder: max files in parallel (`0`/`auto` → `min(cores−1, 8)`).                                                    |
+| `--out`                                | dir                                       | Output directory (default: sibling `<name>.diet.<ext>` / `<dir>.diet/`).                                           |
+| `--force` / `--allow-signed`           | —                                         | Proceed on a signed PDF **and** drop the quality floors (`floor = 0`, which also lifts a PDF's readability floor). |
+| `--include` / `--exclude`              | comma-glob list                           | Folder: only / skip files matching globs (exclude wins).                                                           |
+| `--copy-unknown` / `--no-copy-unknown` | —                                         | Folder: copy (default) or skip unrecognized files.                                                                 |
+| `--json`                               | —                                         | Emit a stable JSON object on stdout.                                                                               |
 
 Size strings accept decimal + binary units (`5mb`, `500kb`, `2.5 MiB`, bare bytes); case-insensitive.
 
@@ -109,22 +109,23 @@ import { resolvePlan, parseSize, OnadietError, type SlimRequest } from '@onadiet
 
 The request every adapter's `slim()` takes:
 
-| Field            | Type                    | Meaning                                                                                           |
-| ---------------- | ----------------------- | ------------------------------------------------------------------------------------------------- |
-| `plan`           | `DietPlan` _(required)_ | The quality/fidelity contract.                                                                    |
-| `targetBytes?`   | `number`                | Whole-file byte target; omit to slim as far as the floor allows.                                  |
-| `floor?`         | `number`                | Override the plan's SSIM floor (`0..1`); `0` = floorless.                                         |
-| `allowSigned?`   | `boolean`               | Proceed on a signed PDF (re-saving invalidates the signature). Default `false` = refuse.          |
-| `format?`        | `FormatRequest`         | Image output format (`keep` default \| `auto` \| a specific format). Ignored by the PDF adapter.  |
-| `signal?`        | `AbortSignal`           | Cancellation / deadline; on abort returns an `ABORTED` outcome, writes nothing.                   |
-| `fast?`          | `boolean`               | Fixed-quality fast path (encode once + verify floor). Ignored when `targetBytes` is set.          |
-| `serialFormats?` | `boolean`               | Search candidate formats serially instead of concurrently (folder runner / memory-bound callers). |
+| Field            | Type                    | Meaning                                                                                                                                                   |
+| ---------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan`           | `DietPlan` _(required)_ | The quality/fidelity contract.                                                                                                                            |
+| `targetBytes?`   | `number`                | Whole-file byte target; omit to slim as far as the floor allows.                                                                                          |
+| `floor?`         | `number`                | Override the plan's SSIM floor (`0..1`). `0` = floorless: it also lifts a PDF's readability floor; any other value leaves that floor as the plan sets it. |
+| `allowSigned?`   | `boolean`               | Proceed on a signed PDF (re-saving invalidates the signature). Default `false` = refuse.                                                                  |
+| `format?`        | `FormatRequest`         | Image output format (`keep` default \| `auto` \| a specific format). Ignored by the PDF adapter.                                                          |
+| `signal?`        | `AbortSignal`           | Cancellation / deadline; on abort returns an `ABORTED` outcome, writes nothing.                                                                           |
+| `fast?`          | `boolean`               | Fixed-quality fast path (encode once + verify floor). Ignored when `targetBytes` is set.                                                                  |
+| `serialFormats?` | `boolean`               | Search candidate formats serially instead of concurrently (folder runner / memory-bound callers).                                                         |
 
 #### Results & outcomes · **public**
 
 - **`SlimResult`** — `{ outcome: Outcome; output: Uint8Array | null }`. `output` is non-null **only** when a genuinely smaller file was produced (`null` on failure or kept-original).
 - **`Outcome`** = `DietSuccess | DietFailure` (discriminated on `ok`):
-  - **`DietSuccess`** — `{ ok: true; inputBytes; outputBytes; plan; method: string; keptOriginal: boolean }`
+  - **`DietSuccess`** — `{ ok: true; inputBytes; outputBytes; plan; method: string; keptOriginal: boolean; readability?: ReadabilityReport }`. `readability` is set by the PDF adapter when at least one image was re-encoded.
+  - **`ReadabilityReport`** — `{ minPpi?: number; lowestPpi: number; assumedPlacements: number }`: `minPpi` is the minimum effective resolution in force (absent when no readability floor applied: the `crash` plan or a floorless request, `floor: 0` / `--force`); `lowestPpi` is the lowest effective resolution, in pixels per inch (rounded), among the re-encoded images after slimming (it can sit below `minPpi` when an image was already below it: such an image is re-encoded at full size, never downscaled); `assumedPlacements` counts re-encoded images whose placement could not be measured and was assumed to fill the page.
   - **`DietFailure`** — `{ ok: false; reason: OnadietErrorCode; detail: string }`
 - **`Weight`** — `{ bytes: number; causes: WeightCause[] }`; **`WeightCause`** — `{ label: string; bytes: number }`. Result of `weigh()`.
 
@@ -136,15 +137,17 @@ The request every adapter's `slim()` takes:
 - **`PLAN_SPECS`** — `Record<DietPlan, PlanSpec>`; **`PlanSpec`** — `{ plan; lossless: boolean; summary: string }`.
 - **`resolvePlan(name?: string): PlanSpec`** — case-insensitive resolve + validate; throws `UNKNOWN_PLAN`; defaults to `balanced`.
 
-Plan tuning (the ladders + SSIM floors the search uses):
+Plan tuning (the ladders, SSIM floors and PDF readability floors the search uses):
 
-| Plan       | Quality ladder      | Scale ladder        | SSIM floor                                          |
-| ---------- | ------------------- | ------------------- | --------------------------------------------------- |
-| `cleanse`  | _(none — lossless)_ | `[1]`               | `1.0` _(planned: lossless re-opt is a no-op today)_ |
-| `lowcarb`  | `92, 88, 85`        | `1, 0.85`           | `0.96`                                              |
-| `balanced` | `85, 80, 75, 70`    | `1, 0.85, 0.7, 0.5` | `0.90`                                              |
-| `keto`     | `80, 70, 60, 50`    | `1, 0.7, 0.5, 0.35` | `0.80`                                              |
-| `crash`    | `70, 55, 40, 30`    | `1, 0.6, 0.4, 0.25` | `0` _(floorless)_                                   |
+| Plan       | Quality ladder      | Scale ladder        | SSIM floor                                          | Minimum ppi (PDF only) |
+| ---------- | ------------------- | ------------------- | --------------------------------------------------- | ---------------------- |
+| `cleanse`  | _(none — lossless)_ | `[1]`               | `1.0` _(planned: lossless re-opt is a no-op today)_ | none                   |
+| `lowcarb`  | `92, 88, 85`        | `1, 0.85`           | `0.96`                                              | `200`                  |
+| `balanced` | `85, 80, 75, 70`    | `1, 0.85, 0.7, 0.5` | `0.90`                                              | `150`                  |
+| `keto`     | `80, 70, 60, 50`    | `1, 0.7, 0.5, 0.35` | `0.80`                                              | `120`                  |
+| `crash`    | `70, 55, 40, 30`    | `1, 0.6, 0.4, 0.25` | `0` _(floorless)_                                   | none                   |
+
+The minimum ppi is the lowest effective resolution (pixels per inch where the image is drawn on the page) a PDF page image may be downscaled to; see [the PDF guide](./pdf.md#the-readability-floor). The image and SVG adapters do not apply it.
 
 #### Size helpers · **public**
 
@@ -160,10 +163,12 @@ The extension interfaces (implement one to add a subject/codec/metric):
 - **`QualityMetric`** — `{ kind; measure(reference: RasterImage, candidate: RasterImage): number }` (`0..1`, deterministic, equal dims).
 - **`ImageCodec`** — `{ kind; decode(bytes): Promise<RasterImage>; encode(image, params: EncodeParams): Promise<Uint8Array> }`.
 - **`searchSize(images, fixedBytes, ladder, constraints): Promise<SearchResult>`** — the pure dual-constraint convergence loop (hit an optional byte target **and** hold the floor; greedy biggest-saving-first).
+  - **`ImageLever.ppi?`** — the image's effective resolution where it is displayed; absent = the readability limit does not apply to it; `0` = the placement is unknown, so with a minimum in force only scale `1` is allowed (without one, no limit). **`SlimConstraints.minPpi?`** — the minimum effective resolution; a candidate is allowed when its scale is `1`, its lever has no `ppi`, or `Math.round(ppi × scale) ≥ minPpi` (so `ppi` `0` never passes). `ppi` must be finite and `>= 0`, `minPpi` finite and `> 0`, when present (else `INVALID_SIZE`). The floorless probe that tells `infeasible-floor-hit` from `infeasible` ignores both the SSIM floor and `minPpi`.
+  - **`readabilityFloor(spec: PlanSpec, floor?: number): number | undefined`** — a plan's minimum effective resolution in ppi, or `undefined` for `cleanse` and `crash` and for a floorless request (`floor === 0`, what `--force` sends). Any other `floor` leaves the plan's minimum in place.
 - **`ssimMetric: QualityMetric`** — mean SSIM over 8×8 luma blocks (Wang et al. 2004).
 - **`throwIfAborted(signal?): void`** — throws a typed `ABORTED` if the signal aborted.
 
-Supporting types (also exported): `RasterImage`, `EncodeParams`, `ImageFormat`, `Candidate`, `ImageLever`, `Ladder`, `SlimConstraints`, `SearchResult`, `ImageDecision`, `SlimOutcomeKind`, plus plan-tuning helpers (`tuningForPlan`, `ladderForPlan`, `provisionalFloor`) and the pure folder helpers (`matchGlob`, `includeExclude`, `isSafeRelativePath`, `outputRelPath`, `aggregateFolder` (counts `failed` entries into `FolderTotals.failed`; `FolderFileEntry.failed?: true` marks a file that could not be read, staged or written), `classifyByExtension`, `weighFolder`, `checkFolder`, and their `Folder*` result types).
+Supporting types (also exported): `RasterImage`, `EncodeParams`, `ImageFormat`, `Candidate`, `ImageLever`, `Ladder`, `SlimConstraints`, `PlanTuning`, `ReadabilityReport`, `SearchResult`, `ImageDecision`, `SlimOutcomeKind`, plus plan-tuning helpers (`tuningForPlan`, `ladderForPlan`, `provisionalFloor`, `readabilityFloor`) and the pure folder helpers (`matchGlob`, `includeExclude`, `isSafeRelativePath`, `outputRelPath`, `aggregateFolder` (counts `failed` entries into `FolderTotals.failed`; `FolderFileEntry.failed?: true` marks a file that could not be read, staged or written), `classifyByExtension`, `weighFolder`, `checkFolder`, and their `Folder*` result types).
 
 ### Adapters: `pdf` / `image` / `svg`
 
@@ -193,16 +198,16 @@ separate `@onadiet/core` install (the engine is bundled into `onadiet`). For emb
 
 All engine errors are an **`OnadietError`** carrying a typed **`code`** (`OnadietErrorCode`) — branch on `code`, never on message strings. Failures also surface as `DietFailure.reason`.
 
-| Code                | When                                                                                                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `INVALID_SIZE`      | Unparseable size string / unknown unit; invalid byte count; bad `floor`/`targetBytes`.                                                                                |
-| `UNKNOWN_PLAN`      | Plan name not one of `DIET_PLANS`.                                                                                                                                    |
-| `UNSUPPORTED_INPUT` | Not a supported image/PDF/SVG; undecodable bytes; animated/multi-frame image; no candidate format could encode.                                                       |
-| `SIGNED_PDF`        | PDF is signed and `allowSigned` isn't set (use `--force` / `allowSigned`).                                                                                            |
-| `ENCRYPTED_PDF`     | PDF is encrypted / password-protected.                                                                                                                                |
-| `TARGET_INFEASIBLE` | Can't reach `targetBytes` — floor-bound (loosen the floor / use `keto`/`crash`) or structurally impossible; also image `cleanse` + a target (no lossless re-opt yet). |
-| `ABORTED`           | The `signal` aborted (cancellation / timeout) mid-slim — nothing written.                                                                                             |
-| `NOT_IMPLEMENTED`   | **Reserved** — declared and handled but not thrown by any current path.                                                                                               |
+| Code                | When                                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INVALID_SIZE`      | Unparseable size string / unknown unit; invalid byte count; bad `floor`/`targetBytes`/`minPpi`/`ppi`.                                                                                                   |
+| `UNKNOWN_PLAN`      | Plan name not one of `DIET_PLANS`.                                                                                                                                                                      |
+| `UNSUPPORTED_INPUT` | Not a supported image/PDF/SVG; undecodable bytes; animated/multi-frame image; no candidate format could encode.                                                                                         |
+| `SIGNED_PDF`        | PDF is signed and `allowSigned` isn't set (use `--force` / `allowSigned`).                                                                                                                              |
+| `ENCRYPTED_PDF`     | PDF is encrypted / password-protected.                                                                                                                                                                  |
+| `TARGET_INFEASIBLE` | Can't reach `targetBytes` — bound by the quality or PDF readability floor (use `keto`/`crash` or a higher target) or structurally impossible; also image `cleanse` + a target (no lossless re-opt yet). |
+| `ABORTED`           | The `signal` aborted (cancellation / timeout) mid-slim — nothing written.                                                                                                                               |
+| `NOT_IMPLEMENTED`   | **Reserved** — declared and handled but not thrown by any current path.                                                                                                                                 |
 
 ## Environment variables
 
@@ -217,5 +222,5 @@ Honest notes about what the engine does and doesn't do today:
 3. **Optional copyleft engines (Ghostscript / pngquant) are not wired** — by policy they'd be optional PATH-detected adapters; today `keto`/`crash` use only the in-house sharp/mozjpeg path.
 4. **Format switching is image-only** — PDFs always emit JPEG (the only lossy filter valid inside a PDF); the PDF codec ignores `format`.
 5. **PDF `slim` only touches "simply slimmable" images** — plain single-filter DCTDecode (the bare name or the one-element array `[ /DCTDecode ]`) in DeviceGray/DeviceRGB, or ICCBased gray/RGB (`/N 1` or `/N 3`, profile kept as is), with no decode parameters and no mask/decode remap; anything riskier is left untouched to avoid silent corruption. When nothing was re-encoded, the receipt's `method` says why: `kept original (no images it can safely re-encode)` or `kept original (couldn't make the existing images smaller within the plan's settings)`.
-6. **`--force` does two things** — proceeds on a signed PDF **and** drops the quality floor to `0`.
+6. **`--force` does two things** — proceeds on a signed PDF **and** drops the quality floors: the SSIM floor to `0`, and a PDF's readability floor with it.
 7. **Safety invariants (always):** never overwrites the original, never writes a larger file (keeps the original instead), writes atomically (temp + rename), and folder output must live outside the input tree.

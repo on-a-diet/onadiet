@@ -16,6 +16,7 @@ export type {
   WeightCause,
   Weight,
   DietSuccess,
+  ReadabilityReport,
   DietFailure,
   Outcome,
   SlimRequest,
@@ -48,7 +49,7 @@ export { searchSize } from './search'
 
 export { ssimMetric } from './ssim'
 
-export { ladderForPlan, provisionalFloor, tuningForPlan } from './ladder'
+export { ladderForPlan, provisionalFloor, readabilityFloor, tuningForPlan } from './ladder'
 export type { PlanTuning } from './ladder'
 
 export {

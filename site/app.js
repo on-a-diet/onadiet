@@ -45,7 +45,7 @@
   // animate the weigh-in bar from full → slimmed when it scrolls into view
   var bar = document.getElementById('afterbar')
   if (bar && !reduce) {
-    var target = bar.style.width || '53%'
+    var target = bar.style.width || '63%'
     bar.style.width = '100%'
     new IntersectionObserver(
       function (entries, obs) {

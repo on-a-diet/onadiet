@@ -55,8 +55,11 @@ slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, 
 ```
 
 It wrote a **new** file (`deck.diet.pdf`) and left your original alone. That's the default, always. (This is a
-real run on the 9 MB deck the README measures. Ask that deck for `--to 5mb` and it refuses honestly instead: the
-smallest it can reach while holding the `balanced` quality floor is about 5.01 MB.)
+recorded run of the published 0.1.1 release on the 9 MB deck the README measures. Ask that deck for `--to 5mb` and
+that release refuses honestly instead: the smallest it can reach while holding the `balanced` quality floor is
+about 5.01 MB. From 0.3.0, releases also hold a [readability floor](./pdf.md#the-readability-floor) that keeps page
+images at 150 ppi or more under `balanced`, which raises the smallest `balanced` result on this deck to about
+5.7 MB.)
 
 ## Everyday commands
 

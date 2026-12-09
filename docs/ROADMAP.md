@@ -80,6 +80,28 @@ together at one version, a read-only `verify` job packs and leak-scans the tarba
 a pinned npm and `--provenance`, no npm token. It replaces the by-hand `0.1.x` releases; the Trusted Publisher
 bindings have not yet been exercised by a release. See [`RELEASING.md`](../RELEASING.md).
 
+**PDF readability floor, shipped.** On top of the unchanged SSIM floor, a PDF page image is never downscaled below
+a per-plan minimum effective resolution (`lowcarb` 200 ppi, `balanced` 150, `keto` 120; `cleanse` and `crash`
+none), so 6-pt fine print stays legible; the numbers come from a measurement on 6-pt print drawn from 300-ppi
+scans. Placement is read from the page content streams (`q`/`Q`/`cm`, nested forms, bounded work on untrusted
+input), with a full-page assumption when it cannot be measured. The `infeasible-floor-hit` message now names the
+floors that bound; the receipt and `--json` gain a `readability` summary. Measured effect on
+the 9 MB deck: `lowcarb` ~10% → ~6%, `balanced` ~47% → ~37%, `keto` ~59% → ~48%, `crash` unchanged at ~64% (its
+slide images sit mostly at or under the minimums, so they are re-encoded but not downscaled); the published tables
+were updated. See [the readability floor](./guide/pdf.md#the-readability-floor). Follow-ups:
+
+- Standalone images have no readability floor yet (`@onadiet/image` is unchanged); a size-in-inches is not known
+  for a loose image file.
+- Lossless JPEG re-pack (re-compress the entropy coding without changing pixels) as a no-downscale saving that
+  needs no resolution floor.
+- Resolution-targeted ladders: derive each image's scale steps from its own ppi toward the plan's minimum, instead
+  of the fixed per-plan scale list, so an image just above the minimum can still take a smaller step.
+- Folder runs (`diet ./folder`) report each file's method only; the per-file `readability` summary is not in the
+  folder manifest yet.
+- The `TARGET_INFEASIBLE` receipt estimate for a plan-only run is still pessimistic (see the deferred findings
+  log); the README `--to 5mb` and `--to 6mb` transcripts are recorded runs of the published 0.1.1 release and will
+  be re-recorded with the next release.
+
 ## Decisions locked
 
 - **Product:** local, no-upload CLI (`diet`) + library (`@onadiet/core`) that slims files/PDFs/images/
@@ -617,6 +639,23 @@ and now takes two linear scans. **Deferred:**
 - _nit_ · `scripts/verify-published.mjs` builds the registry URL with `name.replace('/', '%2f')`, flagged as
   incomplete sanitization. A package name holds at most one slash and the names come from the repository's own list,
   so nothing reaches it; `replaceAll` would say so plainly. → the next release-script change.
+
+**PDF readability floor review (correctness · security · code quality · testing · docs lenses).** Fixed in-phase:
+document-wide work budgets with per-stream memoization and cancellation, pixel size taken from the decoded raster
+(an image whose dictionary disagrees is left untouched, as is an unmeasurable one while a minimum applies), no
+content-stream name reaches pdf-lib's global name pool (each `#xx` escape decoded once; names over 127 bytes are
+unreadable), a malformed `cm` or `Do` fails closed, a page whose own objects cannot be read gives every image its
+full-page figure, the full-page box is the larger of MediaBox and CropBox, resolution is compared in whole ppi,
+and the floorless rule moved into core (`readabilityFloor(spec, floor?)`). **Deferred:**
+
+- _medium_ · images drawn inside annotation appearance streams, tiling patterns, Type3 glyph procedures or soft-mask
+  groups (ExtGState `/SMask` `/G`) are not walked, so an image used only there gets the full-page assumption and one also drawn normally keeps the normally
+  drawn (possibly higher) ppi. Fix later by adding those images' full-page fallback as candidates. A placement
+  drawn larger than its page under a construct the reader cannot measure is now covered by the no-downscale rule:
+  an assumed placement is never downscaled under a minimum, whatever the full-page figure says.
+- _low_ · inline-image `EI` detection can be fooled by binary data containing whitespace, `EI` and whitespace; it
+  mostly fails toward an unreadable page (the lower figure). Fix later by honouring the inline image's `/L` length
+  and filter-aware skipping.
 
 **Repeated page and form-field trees (found by a review of the PDF readability floor, 2026-12-09).** Fixed in-phase:
 `pdf-lib` counts pages by following every path through the page tree, and saving counted them to decide whether to

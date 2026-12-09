@@ -452,3 +452,106 @@ describe('searchSize — fast path', () => {
     expect(c.evals()).toBeGreaterThan(1) // ...by walking the full ladder, not the 1-point fast grid
   })
 })
+
+describe('searchSize — readability floor (minPpi)', () => {
+  const ladder: Ladder = { quality: [90], scale: [1, 0.5], allowRecodeToJpeg: false }
+  const withPpi = (ppi: number | undefined, id = 'a'): ImageLever => ({
+    ...fakeLever(id, 1_000_000),
+    ...(ppi !== undefined ? { ppi } : {}),
+  })
+  const scaleOf = async (
+    lever: ImageLever,
+    minPpi: number | undefined,
+  ): Promise<number | undefined> => {
+    const r = await searchSize([lever], 0, ladder, {
+      floor: 0,
+      ...(minPpi !== undefined ? { minPpi } : {}),
+    })
+    return r.decisions[0]?.chosen?.params.scale
+  }
+
+  it('allows a candidate whose resolution equals the minimum', async () => {
+    expect(await scaleOf(withPpi(300), 150)).toBe(0.5)
+  })
+
+  it('excludes a candidate just under the minimum', async () => {
+    expect(await scaleOf(withPpi(298.9), 150)).toBe(1) // 149.45 ppi rounds to 149
+  })
+
+  it('compares in whole ppi: 299.97 ppi at half size (an A4 300-dpi scan) passes a 150 minimum', async () => {
+    expect(await scaleOf(withPpi(2480 / (595.276 / 72)), 150)).toBe(0.5) // 149.985 rounds to 150
+  })
+
+  it('rounds half up: 299 ppi at half size (149.5) passes, 298.9 (149.45) does not', async () => {
+    expect(await scaleOf(withPpi(299), 150)).toBe(0.5)
+    expect(await scaleOf(withPpi(298.9), 150)).toBe(1)
+  })
+
+  it('always allows scale 1, even for an image already below the minimum', async () => {
+    expect(await scaleOf(withPpi(100), 150)).toBe(1)
+  })
+
+  it('applies no limit to an image with unknown ppi', async () => {
+    expect(await scaleOf(withPpi(undefined), 150)).toBe(0.5)
+  })
+
+  it('applies no limit when minPpi is absent', async () => {
+    expect(await scaleOf(withPpi(10), undefined)).toBe(0.5)
+  })
+
+  it('treats ppi 0 (placement unknown) as scale 1 only when a minimum is in force', async () => {
+    expect(await scaleOf(withPpi(0), 150)).toBe(1)
+  })
+
+  it('applies no limit to ppi 0 when minPpi is absent', async () => {
+    expect(await scaleOf(withPpi(0), undefined)).toBe(0.5)
+  })
+
+  it('reports infeasible-floor-hit when only a sub-minimum point reaches the target', async () => {
+    const r = await searchSize([withPpi(200)], 0, ladder, {
+      floor: 0,
+      minPpi: 150,
+      targetBytes: 300_000,
+    })
+    expect(r.outcome).toBe('infeasible-floor-hit')
+    const free = await searchSize([withPpi(200)], 0, ladder, { floor: 0, targetBytes: 300_000 })
+    expect(free.outcome).toBe('under-target')
+  })
+
+  it('still reports infeasible when even the floorless ladder cannot reach the target', async () => {
+    const r = await searchSize([withPpi(200)], 0, ladder, {
+      floor: 0,
+      minPpi: 150,
+      targetBytes: 10,
+    })
+    expect(r.outcome).toBe('infeasible')
+  })
+
+  it('rejects a non-positive or non-finite minPpi, and a negative or non-finite ppi', async () => {
+    for (const minPpi of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(
+        searchSize([withPpi(300)], 0, ladder, { floor: 0, minPpi }),
+      ).rejects.toMatchObject({
+        code: 'INVALID_SIZE',
+      })
+    }
+    for (const ppi of [-5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(
+        searchSize([withPpi(ppi)], 0, ladder, { floor: 0, minPpi: 100 }),
+      ).rejects.toMatchObject({ code: 'INVALID_SIZE' })
+    }
+  })
+
+  it('evaluates the same grid regardless of the readability floor', async () => {
+    let calls = 0
+    const counting: ImageLever = {
+      ...withPpi(200),
+      evaluate: (p) => {
+        calls += 1
+        return Promise.resolve(curve(p, 1_000_000))
+      },
+    }
+    await searchSize([counting], 0, ladder, { floor: 0, minPpi: 150, targetBytes: 300_000 })
+    expect(calls).toBe(2)
+  })
+})

@@ -9,6 +9,7 @@ import type {
   FolderFileEntry,
   FolderManifest,
   FolderWeighReport,
+  ReadabilityReport,
   SlimResult,
   Weight,
 } from '@onadiet/core'
@@ -87,14 +88,31 @@ export function formatSlim(
       savedPercent: saved,
       plan: outcome.plan,
       method: outcome.method,
+      ...(outcome.readability !== undefined ? { readability: outcome.readability } : {}),
     })
   }
   const verb = opts.dryRun ? 'would slim' : 'slimmed'
   const dest = opts.dryRun ? '' : ` → ${outPath}`
   return (
     `${verb} ${file}: ${formatBytes(outcome.inputBytes)} → ${formatBytes(outcome.outputBytes)} ` +
-    `(${saved}% off, ${outcome.method})${dest}\n`
+    `(${saved}% off, ${outcome.method})${dest}\n` +
+    (outcome.readability === undefined ? '' : `  ${readabilityLine(outcome.readability)}\n`)
   )
+}
+
+/** One receipt line for a PDF slim's resolution summary. */
+function readabilityLine(readability: ReadabilityReport): string {
+  const { minPpi, lowestPpi, assumedPlacements } = readability
+  // An image already below the minimum is only re-encoded at full size, so the lowest image can sit under it.
+  const head =
+    minPpi === undefined
+      ? `readability: no floor; lowest image ${lowestPpi} ppi`
+      : lowestPpi >= minPpi
+        ? `readability: kept ≥ ${minPpi} ppi (lowest image ${lowestPpi} ppi)`
+        : `readability: none downscaled below ${minPpi} ppi (lowest image ${lowestPpi} ppi, already below)`
+  return assumedPlacements > 0
+    ? `${head}, ${assumedPlacements} placement${assumedPlacements === 1 ? '' : 's'} assumed full-page`
+    : head
 }
 
 /**

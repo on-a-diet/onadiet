@@ -66,6 +66,18 @@ export interface DietSuccess {
   readonly plan: DietPlan
   readonly method: string
   readonly keptOriginal: boolean
+  /** PDF only: resolution summary of the re-encoded page images. Absent when nothing was re-encoded. */
+  readonly readability?: ReadabilityReport
+}
+
+/** How legible the slimmed page images stay: the plan's resolution minimum and the lowest result. */
+export interface ReadabilityReport {
+  /** The minimum effective resolution in pixels per inch; absent when no readability floor applied: the crash plan or a floorless request (`floor: 0`, `--force`). */
+  readonly minPpi?: number
+  /** Lowest effective resolution (ppi, rounded) among the re-encoded images after slimming. */
+  readonly lowestPpi: number
+  /** How many re-encoded images had no measurable placement and were assumed to fill their page. */
+  readonly assumedPlacements: number
 }
 
 /** An honest non-success (would break a signed PDF, target infeasible, unsupported input, …). */
@@ -83,7 +95,8 @@ export interface SlimRequest {
   readonly plan: DietPlan
   /** Whole-file byte target; omit for plan-only (slim as far as the floor allows). */
   readonly targetBytes?: number
-  /** Override the plan's quality floor (0..1); `0` = floorless (e.g. `--force` / `crash`). */
+  /** Override the plan's SSIM quality floor (0..1). `0` = floorless (what `--force` sends): for a PDF it also
+   * lifts the plan's readability (minimum ppi) floor; any other value leaves that floor as the plan sets it. */
   readonly floor?: number
   /** Proceed on a signed PDF even though re-saving invalidates the signature. Default `false` = refuse. */
   readonly allowSigned?: boolean

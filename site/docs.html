@@ -450,9 +450,9 @@
                   <td class="mono">--force · --allow-signed</td>
                   <td class="mono">—</td>
                   <td>
-                    Proceed on a signed PDF <b>and</b> drop the quality floor (<span class="mono"
+                    Proceed on a signed PDF <b>and</b> drop the quality floors (<span class="mono"
                       >floor = 0</span
-                    >).
+                    >), including a PDF's readability floor.
                   </td>
                 </tr>
                 <tr>
@@ -499,7 +499,12 @@
               a measured perceptual floor (SSIM), so <span class="mono">lowcarb</span> stays
               visually lossless and only <span class="mono">crash</span> accepts visible loss. If a
               target can't be met above the floor, <span class="mono">diet</span> refuses honestly
-              rather than returning garbage.
+              rather than returning garbage. In a PDF, the lossy plans also never downscale a page
+              image below a minimum resolution (<span class="mono">lowcarb</span> 200 ppi,
+              <span class="mono">balanced</span> 150, <span class="mono">keto</span> 120), so small
+              print stays legible. (Images drawn only inside annotation appearances, tiling
+              patterns, Type3 glyphs or soft-mask groups are not measured and are assumed to fill
+              their page.)
             </p>
           </div>
           <div class="menu">
@@ -742,9 +747,10 @@ diet big-deck.pdf --to 10mb <span class="kw">--json</span>
                 <tr>
                   <td class="mono">TARGET_INFEASIBLE</td>
                   <td>
-                    Can't reach the target above the floor (loosen the floor / use
-                    <span class="mono">keto</span>/<span class="mono">crash</span>) or it's
-                    structurally impossible.
+                    Can't reach the target above the quality or readability floor (use
+                    <span class="mono">keto</span>/<span class="mono">crash</span>, no floor via
+                    <span class="mono">--force</span>, or a higher target) or it's structurally
+                    impossible.
                   </td>
                 </tr>
                 <tr>

@@ -93,7 +93,7 @@ The slim/analyze verbs share a common set of options. The highlights below cover
 
 **Safety and output**
 
-- `--force` / `--allow-signed` — proceed on a signed PDF even though doing so invalidates the signature (blocked by default; exit `4`).
+- `--force` / `--allow-signed` — proceed on a signed PDF even though doing so invalidates the signature (blocked by default; exit `4`). `--force` also drops the quality floors: the SSIM floor goes to `0` and a PDF's readability floor is lifted.
 - `--json` — emit a stable JSON object on stdout (logs stay on stderr).
 
 For tuning throughput on large folders, see the [performance guide](./performance.md).

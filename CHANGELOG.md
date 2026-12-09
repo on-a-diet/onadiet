@@ -8,6 +8,26 @@ frozen history up to 0.1.1; new entries go here.
 
 ## [Unreleased]
 
+### Added
+
+- **`onadiet`, `@onadiet/pdf`, `@onadiet/core`:** a readability floor for PDF page images. The lossy plans never
+  downscale a page image below a minimum effective resolution, measured at the size the image is drawn on the page:
+  `lowcarb` 200 ppi, `balanced` 150, `keto` 120 (`cleanse` and `crash` have none), so small print stays legible. An
+  image whose placement cannot be measured is re-encoded at full size only. The receipt and `--json` gain a
+  `readability` summary: the plan's minimum, the lowest image resolution after slimming, and how many placements
+  were assumed. `@onadiet/core` adds `readabilityFloor`, `ImageLever.ppi`, `SlimConstraints.minPpi` and the
+  `ReadabilityReport` type. Measuring placements is cancellable: `--timeout` and `AbortSignal` take effect during
+  it, not only between encodes.
+
+### Changed
+
+- **`onadiet`, `@onadiet/pdf`:** PDFs whose images were being taken below those resolutions now save less. On the
+  repository's 9 MB test deck, `balanced` saves about 37% (was about 47%), `lowcarb` about 6% (was about 10%) and
+  `keto` about 48% (was about 59%); `crash` is unchanged at about 64%. `--force` (a floorless request) lifts the
+  readability floor too, and a target that a floor blocks now names the floors that bound.
+- **`@onadiet/pdf`:** a JPEG whose `/Width` or `/Height` disagrees with its own pixels is left untouched on every
+  plan.
+
 ## [0.2.1] — 2026-12-09
 
 ### Security

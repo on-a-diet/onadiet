@@ -79,10 +79,15 @@ every number is measured on the output, never estimated:
 | Plan                 | Floor (SSIM)             | 9.0 MB → | Reduction                                                   |
 | -------------------- | ------------------------ | -------- | ----------------------------------------------------------- |
 | `cleanse`            | lossless                 | 9.0 MB   | 0% — lossless no-op in v0.1 (structural pass not built yet) |
-| `lowcarb`            | 0.96 (visually-lossless) | 8.1 MB   | ~10%                                                        |
-| `balanced` (default) | 0.90                     | 4.8 MB   | ~47%                                                        |
-| `keto`               | 0.80                     | 3.7 MB   | ~59%                                                        |
+| `lowcarb`            | 0.96 (visually-lossless) | 8.5 MB   | ~6%                                                         |
+| `balanced` (default) | 0.90                     | 5.7 MB   | ~37%                                                        |
+| `keto`               | 0.80                     | 4.7 MB   | ~48%                                                        |
 | `crash`              | floorless                | 3.3 MB   | ~64%                                                        |
+
+These runs also hold a **readability floor**: a page image is never downscaled below a minimum effective
+resolution (`lowcarb` 200 ppi, `balanced` 150, `keto` 120; `cleanse` and `crash` have none), so fine print stays
+legible. This deck is slides whose images are already near or under those resolutions, so the floor stops most of
+the downscaling and the reductions are smaller than they would be on the SSIM floor alone.
 
 Ask for a target instead of a plan (`--to 5mb`) and the search stops as soon as it's met — or, if the
 target can't be reached without dropping below the plan's quality floor, it **refuses honestly** (keeps your

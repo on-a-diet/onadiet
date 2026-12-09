@@ -9,6 +9,7 @@ import {
   OnadietError,
   ladderForPlan,
   provisionalFloor,
+  readabilityFloor,
   resolvePlan,
   searchSize,
   ssimMetric,
@@ -27,6 +28,7 @@ import { PDFDocument } from 'pdf-lib'
 import { findImages, hasSignature, imageByteTotal, replaceImageWithJpeg } from './pdf-images'
 import { buildImageLevers } from './levers'
 import { sharpImageCodec } from './image-codec'
+import { measurePlacements } from './placement'
 
 /** `%PDF-` may sit after a few bytes of leading junk; readers scan the head, so we do too. */
 const HEADER = new TextEncoder().encode('%PDF-')
@@ -108,11 +110,22 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     const ladder = ladderForPlan(spec)
     const floor = request.floor ?? provisionalFloor(spec)
 
+    const minPpi = readabilityFloor(spec, request.floor)
+
+    const images = findImages(doc)
     const pdfLevers = await buildImageLevers(
-      findImages(doc),
+      images,
       sharpImageCodec,
       ssimMetric,
       request.signal,
+      // cleanse never re-encodes and reports no readability, so it does not measure.
+      spec.plan === 'cleanse'
+        ? new Map()
+        : await measurePlacements(
+            doc,
+            images,
+            request.signal === undefined ? {} : { signal: request.signal },
+          ),
     )
     const slimmableBytes = pdfLevers.reduce((sum, lever) => sum + lever.image.bytes, 0)
     const fixedBytes = Math.max(0, input.length - slimmableBytes)
@@ -120,6 +133,7 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
 
     const constraints = {
       floor,
+      ...(minPpi !== undefined ? { minPpi } : {}),
       ...(request.targetBytes !== undefined ? { targetBytes: request.targetBytes } : {}),
       ...(request.signal !== undefined ? { signal: request.signal } : {}),
       ...(request.fast === true ? { fast: true } : {}),
@@ -137,8 +151,9 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     if (result.outcome === 'infeasible-floor-hit') {
       return fail(
         'TARGET_INFEASIBLE',
-        `Smallest without dropping below the ${spec.plan} quality floor is ~${result.totalBytes} bytes. ` +
-          `Try a more aggressive plan (keto/crash), a lower floor (--force), or a higher target.`,
+        `Smallest while holding the ${spec.plan} quality floor${
+          minPpi === undefined ? '' : ` and keeping small print readable (≥ ${minPpi} ppi)`
+        } is ~${result.totalBytes} bytes. Try a more aggressive plan (keto/crash), no floor (--force), or a higher target.`,
       )
     }
     if (result.outcome === 'infeasible') {
@@ -151,6 +166,8 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     // under-target or slimmed-plan-only: re-encode + re-embed each chosen image.
     const methods = new Set<string>()
     let applied = 0
+    let lowestPpi: number | undefined
+    let assumedPlacements = 0
     for (const decision of result.decisions) {
       const chosen = decision.chosen
       const lever = byId.get(decision.id)
@@ -161,6 +178,11 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
       replaceImageWithJpeg(doc, lever.image, encoded, meta.width, meta.height)
       methods.add(describe(chosen.params))
       applied += 1
+      if (lever.placement !== undefined) {
+        const ppi = Math.round(lever.placement.ppi * chosen.params.scale) // whole ppi, as the search compares
+        lowestPpi = lowestPpi === undefined ? ppi : Math.min(lowestPpi, ppi)
+        if (lever.placement.placement === 'assumed-full-page') assumedPlacements += 1
+      }
     }
     if (applied === 0) {
       // Say which case it was: no image the adapter can round-trip safely, or images it tried where no
@@ -197,6 +219,15 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
         plan: spec.plan,
         method: `re-encoded ${applied} image${applied === 1 ? '' : 's'}: ${[...methods].join(', ')}`,
         keptOriginal: false,
+        ...(lowestPpi !== undefined
+          ? {
+              readability: {
+                ...(minPpi !== undefined ? { minPpi } : {}),
+                lowestPpi,
+                assumedPlacements,
+              },
+            }
+          : {}),
       },
       output,
     }

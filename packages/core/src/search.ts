@@ -1,7 +1,8 @@
 /**
  * SizeSearch — the pure, dual-constraint convergence loop.
  *
- * Two constraints at once: hit an optional **byte target** AND hold a hard **quality floor**. It walks the
+ * Two constraints at once: hit an optional **byte target** AND hold a hard **quality floor** (plus, for
+ * images that know their displayed resolution, a minimum effective ppi — the readability floor). It walks the
  * degrade ladder (quality → downscale → recode) building a per-image chain of floor-holding candidates,
  * then greedily applies the biggest byte savings first until the target is met — or reports honest
  * infeasibility when every image is already at its floor. See [the PDF guide](../../../docs/guide/pdf.md).
@@ -67,6 +68,15 @@ function monotonicChain(candidates: readonly Candidate[], originalBytes: number)
   return chain
 }
 
+/** Does a candidate keep the image at or above the readability minimum, in whole ppi? Scale 1 always does (an
+ * image already below the minimum is re-encoded, never downscaled further). Whole ppi, because a 300-dpi A4
+ * scan is 299.97 ppi and must not miss a 150 minimum at half size by a hair. A `ppi` of 0 means the placement is
+ * unknown: it rounds to 0, below any minimum, so only scale 1 passes. */
+function holdsReadability(lever: ImageLever, c: Candidate, minPpi: number | undefined): boolean {
+  if (c.params.scale === 1 || lever.ppi === undefined || minPpi === undefined) return true
+  return Math.round(lever.ppi * c.params.scale) >= minPpi
+}
+
 /** The smallest bytes reachable from a chain, or the original if the chain is empty. */
 function minBytesOf(chain: readonly Candidate[], originalBytes: number): number {
   const last = chain[chain.length - 1]
@@ -105,6 +115,18 @@ export async function searchSize(
       'INVALID_SIZE',
       `floor must be between 0 and 1, got ${constraints.floor}`,
     )
+  }
+  const { minPpi } = constraints
+  if (minPpi !== undefined && (!Number.isFinite(minPpi) || minPpi <= 0)) {
+    throw new OnadietError('INVALID_SIZE', `minPpi must be a positive number, got ${minPpi}`)
+  }
+  for (const img of images) {
+    if (img.ppi !== undefined && (!Number.isFinite(img.ppi) || img.ppi < 0)) {
+      throw new OnadietError(
+        'INVALID_SIZE',
+        `ppi must be a finite number >= 0 for image ${img.id}, got ${img.ppi}`,
+      )
+    }
   }
   const { targetBytes } = constraints
   if (targetBytes !== undefined && (!Number.isFinite(targetBytes) || targetBytes <= 0)) {
@@ -148,7 +170,9 @@ export async function searchSize(
   )
   const chains = images.map((img, i) =>
     monotonicChain(
-      (evaluated[i] ?? []).filter((c) => c.quality >= constraints.floor),
+      (evaluated[i] ?? []).filter(
+        (c) => c.quality >= constraints.floor && holdsReadability(img, c, minPpi),
+      ),
       img.originalBytes,
     ),
   )
@@ -216,8 +240,8 @@ export async function searchSize(
     }
   }
 
-  // Infeasible: attribute it honestly. Would removing the floor (same ladder) have reached the target?
-  // If yes, the floor is the binding constraint; if not, it's structural/incompressible.
+  // Infeasible: attribute it honestly. Would removing both floors (same ladder) have reached the target?
+  // If yes, a floor is the binding constraint; if not, it's structural/incompressible.
   const floorlessMinTotal = images.reduce(
     (sum, img, i) =>
       sum + minBytesOf(monotonicChain(evaluated[i] ?? [], img.originalBytes), img.originalBytes),
