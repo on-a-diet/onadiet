@@ -206,6 +206,20 @@ export function evaluateEnvironment({ status, body, slug, repoExists, policies }
       )
     }
   }
+  // With admin bypass on, an administrator can deploy without the required reviewer's approval, which makes
+  // the reviewer a suggestion. A missing field is unknown, and unknown is refused.
+  if (body?.can_admins_bypass !== false) {
+    problems.push(
+      `${slug}'s \`${ENVIRONMENT}\` environment ` +
+        (body?.can_admins_bypass === true
+          ? 'lets administrators bypass its protection rules, so an administrator could deploy without ' +
+            "the required reviewer's approval."
+          : 'did not report `can_admins_bypass`, so admin bypass cannot be ruled out.') +
+        ' Turn it off: Settings → Environments → release → untick "Allow administrators to bypass ' +
+        'configured protection rules" (or set `can_admins_bypass` false in the PUT of RELEASING.md, ' +
+        '"One-time setup", which replaces every setting, so repeat the reviewers and policy there).',
+    )
+  }
   return problems
 }
 
