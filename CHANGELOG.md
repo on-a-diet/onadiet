@@ -25,6 +25,13 @@ frozen history up to 0.1.1; new entries go here.
   invalid byte target (the image adapter also for an invalid floor), where the image adapter used to say
   `UNSUPPORTED_INPUT` and the SVG adapter `TARGET_INFEASIBLE`.
 - **`onadiet`, `@onadiet/core`:** folder runs (`diet <dir>`, `diet plan <dir>`, `--to-each`, `--to-total`) exit 2 when a file or a folder cannot be read, staged or written; the JSON report gains `totals.failed` and a per-file `failed` flag, and `ok` is false when any file failed.
+- **`@onadiet/image`, `@onadiet/pdf`, `onadiet`:** sharp 0.35 tunes lossy AVIF with a different metric, so a few
+  results move. Measured on the repository's image corpus with the corpus test's own SSIM: the sample photo under
+  `keto` is now a 38 KB AVIF at SSIM 0.803 (about 91% smaller) where it was a 49 KB WebP at 0.814 (about 88%);
+  the flat graphic under `balanced --format auto` is now a 9 KB WebP at SSIM 0.981 where it was an 8 KB AVIF at
+  0.982; the card under `keto` holds SSIM 0.968, where it held 0.969. `crash` on the photo is about 99% smaller.
+  JPEG and PNG outputs that stay in their own format are unchanged, and every plan still holds its floor.
+- **`@onadiet/svg`, `onadiet`:** svgo 4.1 changes how `removeScripts` treats executable links in SVG (see Security).
 
 ### Fixed
 
@@ -32,6 +39,18 @@ frozen history up to 0.1.1; new entries go here.
   are now slimmed instead of skipped; images with real decode parameters are still left untouched. A kept-original
   receipt now says why.
 - **`@onadiet/pdf`:** images whose JPEG data carries its own colour profile are no longer colour-shifted when slimmed, and CMYK JPEG data mislabelled as gray or RGB is left untouched instead of being re-encoded.
+
+### Security
+
+- **`@onadiet/image`, `@onadiet/pdf`, `onadiet`:** sharp 0.34.5 is replaced by 0.35.6, which carries the libvips,
+  libheif and librsvg fixes for GHSA-f88m-g3jw-g9cj (fixed in 0.35.0), GHSA-rgj7-g3m4-5g8c (0.35.4) and
+  GHSA-wq5f-xc86-pv6w (0.35.5), all high severity.
+- **`@onadiet/svg`, `onadiet`:** svgo 4.0.2 is replaced by 4.1.0, which fixes GHSA-w27v-7q3p-w38r (high:
+  `removeScripts` let executable links through namespace and control-character bypasses) and GHSA-4vpr-x523-8j87
+  (moderate: `removeScripts` incompletely sanitised executable HTML in `foreignObject`).
+- **`@onadiet/svg`, `onadiet`:** the `source-map-js` that svgo reaches through `csso` and `css-tree` moves from
+  1.2.1 to 1.3.0, which fixes GHSA-68fv-2mgg-jv7q (high: an event-loop denial of service through indexed
+  source-map section offsets).
 
 ## [0.1.1] — 2026-07-21
 

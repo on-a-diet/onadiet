@@ -112,7 +112,7 @@ Public-name + handle reservations.
       code names; do later).
 - [ ] **Domain** (`onadiet.dev` / `.sh`) — **deferred** (costs money; grab right before launch, not now).
 - [ ] **crates.io `onadiet`** — only if a Rust core ever happens (low priority).
-- [x] **Homebrew tap** — shipped: [`on-a-diet/homebrew-tap`](https://github.com/on-a-diet/homebrew-tap) (`brew tap on-a-diet/tap && brew install onadiet`); homebrew-core (bare `brew install`) once notable. The tap **self-updates from npm** on a schedule (bumps its own formula via the built-in `GITHUB_TOKEN` — no PAT), so releases don't push to it.
+- [x] **Homebrew tap** — shipped: [`on-a-diet/homebrew-tap`](https://github.com/on-a-diet/homebrew-tap) (`brew tap on-a-diet/tap && brew install onadiet`); homebrew-core (bare `brew install`) once notable. The formula is bumped by hand today; a sync from npm (taking only versions that carry npm provenance) is added to the tap after the first tag-flow release.
 
 Binary: `diet` (alias `onadiet`). Wordmark: "on a diet". Every identifier: `onadiet`.
 
@@ -172,7 +172,7 @@ verified available + permissive in the pinned sharp; the SizeSearch kernel + SSI
       `FormatAdapter` / `ImageCodec` / `QualityMetric` conformance suites so `@onadiet/image` proves the same
       contract as `@onadiet/pdf`; SSIM test moved into `@onadiet/core` (self-contained, keeping core a
       dependency leaf); `@onadiet/pdf` re-exports `ssimMetric`.
-- [x] **Image golden corpus + measured floor re-tune** — a license-clean corpus (NASA public-domain "Blue Marble" photo + the author's own graphic + RGBA card) drives the real `slim` pipeline in a dedicated `test:integration` job with measured before/after + up-direction SSIM. The v0.1 floors (0.96 / 0.90 / 0.80) were **re-measured on standalone images and left unchanged** — each plan holds its floor and binds sensibly on the photo (`lowcarb` 0.982 ≥ 0.96, `balanced` 0.944, `keto` 0.814), bytes _and_ quality monotonic across plans. (Confirms the floors are enforced + behave sensibly; not a claim they're provably optimal.) Benchmark in the README + the [images guide](./guide/images.md#measured-results).
+- [x] **Image golden corpus + measured floor re-tune** — a license-clean corpus (NASA public-domain "Blue Marble" photo + the author's own graphic + RGBA card) drives the real `slim` pipeline in a dedicated `test:integration` job with measured before/after + up-direction SSIM. The v0.1 floors (0.96 / 0.90 / 0.80) were **re-measured on standalone images and left unchanged** — each plan holds its floor and binds sensibly on the photo (`lowcarb` 0.982 ≥ 0.96, `balanced` 0.944, `keto` 0.803), bytes _and_ quality monotonic across plans. (Confirms the floors are enforced + behave sensibly; not a claim they're provably optimal.) Benchmark in the README + the [images guide](./guide/images.md#measured-results).
 - [x] **SVG** (`@onadiet/svg`, `svgo`) — the vector path. A separate pipeline (no raster,
       no SSIM, no downscale): plans map to svgo aggressiveness with float precision as the quality knob;
       `cleanse` is genuinely lossless (real cruft removal, unlike the raster no-op). CLI routes `.svg`
