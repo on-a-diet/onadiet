@@ -205,7 +205,7 @@ test('every needle stays linear on a long unbroken run (a minified bundle or an 
 })
 
 describe('verify-tarballs — private needles come from outside the repository', () => {
-  // The real ones (an employer's name, private repository names) live in a gitignored file or a CI secret:
+  // The real ones (private names) live in a gitignored file or a CI secret:
   // committing them here would publish what they guard. These tests use made-up values.
   test('one case-insensitive expression per line; blanks and comments ignored', () => {
     const extra = parseExtraNeedles('# employer\nexample-employer\\.test\n\n', 'acme corp')

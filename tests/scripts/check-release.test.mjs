@@ -24,6 +24,7 @@ import {
   TAG_PATTERN,
   changesetPackages,
   checkChangesets,
+  checkFixedGroup,
   checkLockstep,
   checkTag,
   comparePackages,
@@ -220,10 +221,25 @@ describe('evaluateEnvironment — fails closed', () => {
     }
   })
 
-  test('allows a narrower extra entry, such as main, beside the version tag', () => {
-    // A maintainer may admit `main` so a dry run can reach `publish`. That is not "any ref".
+  test('refuses an extra branch entry such as main beside the version tag', () => {
     const policies = [...tagPolicy, { name: 'main', type: 'branch' }]
-    assert.deepEqual(evaluateEnvironment({ ...ok, policies }), [])
+    const problems = evaluateEnvironment({ ...ok, policies })
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /more than the version tag: branch `main`.*exactly one entry/)
+  })
+
+  test('refuses an extra tag entry such as v* beside the version tag', () => {
+    const policies = [...tagPolicy, { name: 'v*', type: 'tag' }]
+    const problems = evaluateEnvironment({ ...ok, policies })
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /more than the version tag: tag `v\*`/)
+  })
+
+  test('accepts exactly the one version-tag entry', () => {
+    assert.deepEqual(
+      evaluateEnvironment({ ...ok, policies: [{ name: TAG_PATTERN, type: 'tag' }] }),
+      [],
+    )
   })
 
   test('refuses a custom policy whose list could not be read, rather than assuming', () => {
@@ -238,6 +254,82 @@ describe('evaluateEnvironment — fails closed', () => {
       assert.match(evaluateEnvironment({ status, slug })[0], /refusing to\s+assume the gate exists/)
     }
     assert.match(evaluateEnvironment({ status: 200, slug, body: {} })[0], /NO required reviewers/)
+  })
+})
+
+describe('checkFixedGroup — one Changesets group, exactly the published set', () => {
+  const manifests = [
+    { name: 'your-cli', version: '1.0.0', private: false },
+    { name: '@your-scope/core', version: '1.0.0', private: false },
+    { name: '@your-scope/extra', version: '1.0.0', private: false },
+    { name: 'internal-tool', version: '1.0.0', private: true },
+  ]
+  const listed = ['your-cli', '@your-scope/core', '@your-scope/extra']
+  const config = (fixed, extra = {}) => ({ fixed, ignore: [], ...extra })
+
+  test('accepts one group of names, or of a glob that expands to the published set', () => {
+    assert.deepEqual(checkFixedGroup(config([listed]), listed, manifests), [])
+    assert.deepEqual(
+      checkFixedGroup(config([['your-cli', '@your-scope/*']]), listed, manifests),
+      [],
+    )
+  })
+
+  test('a glob does not reach a private package, and a package outside it is reported', () => {
+    const extraPrivate = [
+      ...manifests,
+      { name: '@your-scope/internal', version: '1', private: true },
+    ]
+    assert.deepEqual(
+      checkFixedGroup(config([['your-cli', '@your-scope/*']]), listed, extraPrivate),
+      [],
+    )
+    const [p] = checkFixedGroup(config([['@your-scope/*']]), listed, manifests)
+    assert.match(p, /your-cli is in PUBLISHED_PACKAGES but not in the `fixed` group/)
+  })
+
+  test('refuses a package of the published set that the group lacks', () => {
+    const [p] = checkFixedGroup(config([['your-cli', '@your-scope/core']]), listed, manifests)
+    assert.match(p, /@your-scope\/extra is in PUBLISHED_PACKAGES but not in the `fixed` group/)
+  })
+
+  test('refuses a name or glob that matches nothing', () => {
+    const problems = checkFixedGroup(
+      config([[...listed, 'gone-pkg', '@nope/*']]),
+      listed,
+      manifests,
+    )
+    assert.equal(problems.length, 2)
+    assert.match(problems[0], /`gone-pkg` matches no publishable package/)
+    assert.match(problems[1], /`@nope\/\*` matches no publishable package/)
+  })
+
+  test('refuses a private package in the group, and the published set missing from it', () => {
+    const problems = checkFixedGroup(config([['internal-tool']]), listed, manifests)
+    assert.ok(problems.some((p) => /`internal-tool` matches no publishable package/.test(p)))
+    assert.ok(problems.some((p) => /your-cli is in PUBLISHED_PACKAGES but not/.test(p)))
+  })
+
+  test('refuses two groups, and no group', () => {
+    const [two] = checkFixedGroup(config([['your-cli'], ['@your-scope/*']]), listed, manifests)
+    assert.match(two, /exactly ONE `fixed` group.*has 2 group/)
+    assert.match(checkFixedGroup(config([]), listed, manifests)[0], /has 0 group/)
+    assert.match(checkFixedGroup({ ignore: [] }, listed, manifests)[0], /has no group/)
+  })
+
+  test('refuses a non-empty ignore', () => {
+    const [p] = checkFixedGroup(config([listed], { ignore: ['your-cli'] }), listed, manifests)
+    assert.match(p, /`ignore` must be empty/)
+  })
+
+  test('refuses a glob it cannot expand, and a missing config', () => {
+    const [p] = checkFixedGroup(
+      config([['@your-scope/{core,extra}', 'your-cli']]),
+      listed,
+      manifests,
+    )
+    assert.match(p, /not a package name or a pattern this check can expand/)
+    assert.match(checkFixedGroup(null, listed, manifests)[0], /missing or is not a JSON object/)
   })
 })
 

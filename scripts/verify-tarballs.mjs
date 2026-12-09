@@ -11,8 +11,8 @@
  * exactly as they will be on the registry, and scans every byte inside the tarball. It is a PRE-FLIGHT: it runs before the irreversible step, because an npm
  * tarball is immutable outside a 72-hour window and a leak in one cannot be withdrawn.
  *
- * Private needles. Some strings must never ship and must never be committed either — an employer's name, a
- * private repository's name. Writing them into this file would publish the very thing they guard. They live in
+ * Private needles. Some strings must never ship and must never be committed either — private
+ * names. Writing them into this file would publish the very thing they guard. They live in
  * a gitignored `.leak-needles` file (this checkout's, or the main worktree's when this runs from a linked
  * worktree) or in the `LEAK_SCAN_EXTRA` environment variable (a repository secret in CI): one case-insensitive
  * regular expression per line, `#` comments allowed. A hit on one is reported by its number, never by the text
@@ -195,13 +195,11 @@ function main(argv) {
     if (argv.includes('--require-extra')) {
       console.error(
         'verify-tarballs: no private needles supplied (.leak-needles or LEAK_SCAN_EXTRA) and --require-extra is set — ' +
-          'refusing to pass with employer and private-repo names unchecked',
+          'refusing to pass with private names unchecked',
       )
       return 1
     }
-    console.log(
-      'verify-tarballs: no private needles supplied — employer and private-repo names are NOT checked',
-    )
+    console.log('verify-tarballs: no private needles supplied — private names are NOT checked')
   } else {
     console.log(`verify-tarballs: ${extra.length} private needle(s) loaded`)
   }
