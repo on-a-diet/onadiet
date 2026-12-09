@@ -1,21 +1,34 @@
 # onadiet
 
-> Put your files on a diet — a local, no-upload CLI and embeddable engine that shrinks PDFs, images, and folders under a size limit, safe by default, with an honest before/after receipt.
+> Put your files on a diet — the diet CLI. Shrink PDFs, images, and folders under a size limit, locally, no upload, safe by default.
 
-onadiet runs entirely on your machine (zero network calls, no telemetry), never overwrites the original, never writes a bigger file, and measures every saving instead of estimating. It orchestrates best-in-class local encoders (sharp/libvips, qpdf, svgo) and verifies the output — keeping the original if it can't beat it honestly. Apache-2.0.
+Shrink PDFs, images, and folders under a size limit — locally, no upload, safe by default, with a real before/after receipt. A CLI and an embeddable engine. Measured, never estimated.
 
 ## Docs
 
-- [Usage & API reference](https://onadiet.pages.dev/docs.html): commands, flags, the five diet plans, exit codes, and the four ways to run it (CLI, importable library, CI gate, agent Skill).
-- [Why onadiet](https://onadiet.pages.dev/why.html): how it compares to TinyPNG, Squoosh, ImageOptim, and Ghostscript — on-device and free vs. upload-based or paid.
-- [Benchmarks](https://onadiet.pages.dev/#numbers): measured before/after on real files (every figure reproducible with `pnpm run test:perf`).
+- [onadiet guides](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/README.md): Public documentation for onadiet — put your files on a diet.
+- [onadiet — API reference](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/api-reference.md): The single evergreen catalog of onadiet's public surface: the CLI (commands · options · exit codes), the library API (@onadiet/core + the format adapters), the config schema, the error codes, and the runtime environment.
+- [CLI guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/cli.md): The diet command puts your files on a diet — it slims PDFs, images, and whole folders under a size limit, entirely on your machine and safe by default.
+- [Folders & budgets](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/folders.md): Point diet at a directory and it slims every file it recognizes — PDFs, images, and SVGs — into a mirrored output tree, copying everything else through untouched, with a per-file receipt.
+- [Getting started](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/getting-started.md): onadiet puts your files on a diet — it shrinks PDFs, images, and whole folders to fit under a size limit, on your machine, with no uploads, safe by default, and with an honest before/after receipt.
+- [Images](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/images.md): Slim standalone image files — JPEG, PNG, WebP, and AVIF — down to a size target or a quality plan, entirely on your machine, holding a measured perceptual-quality floor and never touching the original.
+- [Slimming PDFs](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/pdf.md): How onadiet shrinks a PDF to a byte target or a quality plan — locally, safe by default, holding a measured perceptual-quality floor, with an honest before/after receipt.
+- [Performance](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/performance.md): onadiet is built to stay fast in two very different settings: a CLI slimming a large folder, and an embedded library sitting on a server's hot path.
 
-## Install
+## Packages
 
-- CLI (npm): `npm i -g onadiet` (binary `diet`), or run once with `npx onadiet report.pdf --to 5mb`.
-- Library: `@onadiet/core` (pure engine) plus adapters `@onadiet/pdf`, `@onadiet/image`, `@onadiet/svg`.
+- [onadiet](https://www.npmjs.com/package/onadiet): Put your files on a diet — the diet CLI. Shrink PDFs, images, and folders under a size limit, locally, no upload, safe by default.
+- [@onadiet/core](https://www.npmjs.com/package/@onadiet/core): onadiet core: the pure engine — detect · weigh · plan · slim · verify · report, the FormatAdapter / QualityMetric / SizeSearch seams, diet plans, size parsing. No I/O.
+- [@onadiet/image](https://www.npmjs.com/package/@onadiet/image): onadiet image adapter: detect · weigh · slim standalone images (JPEG/PNG/WebP/AVIF) by re-encoding, downscaling, and optional format-switch (sharp/libvips). Permissive-only.
+- [@onadiet/pdf](https://www.npmjs.com/package/@onadiet/pdf): onadiet PDF adapter: detect · weigh · slim PDFs by re-encoding embedded images (pdf-lib + sharp/mozjpeg). Permissive-only, standard formats out.
+- [@onadiet/svg](https://www.npmjs.com/package/@onadiet/svg): onadiet SVG adapter: detect · weigh · slim SVG vector files losslessly-to-aggressively via svgo (strip editor cruft, collapse, reduce precision). Permissive-only, no rasterization.
+
+## Site
+
+- [onadiet — put your files on a diet](https://onadiet.pages.dev/): Shrink PDFs, images, and folders under a size limit — locally, no upload, safe by default, with a real before/after receipt. A CLI and an embeddable engine. Measured, never estimated.
+- [onadiet docs — install, commands & the library](https://onadiet.pages.dev/docs): Install onadiet and learn every command, flag, and diet plan — the diet CLI, the @onadiet/core library, the CI gate, and the agent Skill. Local, no upload, safe by default, with measured receipts.
+- [Why onadiet — local, honest file compression](https://onadiet.pages.dev/why): Why choose onadiet over TinyPNG, Squoosh, ImageOptim, or Ghostscript: 100% local (nothing uploaded), hits a target file size, one tool for PDFs, images, and folders — with an honest measured before/after receipt. Free and open-source.
 
 ## Source
 
-- Repository: https://github.com/on-a-diet/onadiet (Apache-2.0)
-- npm: https://www.npmjs.com/package/onadiet
+- [Repository](https://github.com/on-a-diet/onadiet): source code of the packages above.
