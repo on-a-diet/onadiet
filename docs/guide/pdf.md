@@ -263,15 +263,43 @@ follows the graphics state (`q`, `Q`, `cm`), and, at every `Do` of an image, tak
 inches from the current transformation matrix (scaled by the page's `UserUnit`). The effective resolution is the
 image's pixel size over its drawn size; an image drawn several times counts at its lowest. Rotation does not
 change it. Inline images and bytes inside strings and comments are skipped, not mistaken for drawings. This is
-bounded work on untrusted input: 32 MiB of decoded content per stream, form nesting depth 8, 10,000 form
-invocations per page.
+bounded work on untrusted input: 32 MiB of decoded content per stream (each stream is decoded once and reused
+by every page that shares it), form nesting depth 8, graphics-state nesting depth 4,096, and work budgets of 128 MiB
+scanned and 10,000 form invocations per page and 256 MiB scanned and 100,000 form invocations per document. Names
+are matched as plain strings against the resource dictionary's own keys, so nothing from a content stream is
+interned into a shared name table.
 
-**The full-page assumption.** If a placement cannot be measured, the image is assumed to fill its page's CropBox
-(or MediaBox), so the limit errs toward keeping pixels. That applies to an image that is never drawn, and to every
-image reachable from a page whose content could not be read: a filter other than none or a single `FlateDecode`,
-decode parameters, a stream over the size cap, a malformed stream, or the depth or invocation budget exceeded.
-An image never found on any page is assumed to fill the document's largest page. When an image has measured
-drawings and is also reachable from an unreadable page, the lower resolution counts.
+**Resolution is counted in whole ppi.** A 300-dpi A4 scan measures 299.97 ppi; at half size it is 149.985, which
+is 150 ppi in whole ppi and so meets `balanced`'s 150 ppi minimum. The search, the receipt and `--json` all compare
+and report the rounded number.
+
+**The pixel size comes from the decoded image.** The measured ppi rests on the pixel size, so an image whose
+decoded raster does not match its `/Width` and `/Height` (missing, zero or wrong) is left untouched, and so is an
+image with no measurable placement while a readability minimum applies.
+
+**The full-page assumption.** If a placement cannot be measured, the image is assumed to fill its page (the
+larger of its MediaBox and CropBox, scaled by `UserUnit`), so every doubt resolves toward keeping pixels. That
+applies to an image that is never drawn, and to every image reachable from a page whose content could not be
+read:
+
+- a filter other than none or a single `FlateDecode`, or decode parameters;
+- a stream over the size cap, or a `/Contents` entry that is not a stream;
+- malformed content (an unterminated string, dictionary, array or inline image, or runaway nesting);
+- a `cm` that is not exactly six finite numbers, a form `/Matrix` that is not six numbers, or a `Do` that does
+  not have exactly one name operand;
+- a name longer than 127 bytes, the PDF limit;
+- graphics-state nesting, form nesting or the invocation or scan budgets (per page or per document) exceeded; once
+  the document budget is spent, every remaining page counts as unreadable.
+
+A page whose own objects cannot be read at all (a `/UserUnit`, `/XObject` or form `/Resources` of the wrong type)
+may draw any image, so every image in the document also takes that page's full-page figure as a candidate. An
+image never found on any page is assumed to fill the document's largest page. When an image has measured drawings
+and is also an assumed one, the lower resolution counts. An image whose pixel size does not match its dictionary is
+left untouched (see above).
+
+**Known limit.** Images drawn only inside annotation appearance streams, tiling patterns or Type3 glyph procedures
+are not walked. An image used only there gets the full-page assumption; one also drawn normally takes the size it
+is drawn at normally, which can be higher than where it is drawn in those places.
 
 The receipt reports it: `readability: kept ≥ 150 ppi (lowest image 168 ppi)`. `--json` carries
 `readability: { minPpi?, lowestPpi, assumedPlacements }`, where `assumedPlacements` is how many re-encoded images

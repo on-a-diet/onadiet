@@ -613,3 +613,18 @@ so a future guard change can't corrupt the "which plan fits" verdict (defense in
   `--format auto`. **Fixed before merge** (review-gate HIGH): `SlimRequest.serialFormats` — the folder runner
   searches each file's formats serially (the file pool already fills the cores), so peak memory stays one
   raster per in-flight file exactly as before; the concurrent win is kept for the standalone/server slim.
+
+**PDF readability floor review (correctness · security · code quality · testing · docs lenses).** Fixed in-phase:
+document-wide work budgets with per-stream memoization and cancellation, pixel size taken from the decoded raster
+(an image whose dictionary disagrees is left untouched, as is an unmeasurable one while a minimum applies), no
+content-stream name reaches pdf-lib's global name pool (each `#xx` escape decoded once; names over 127 bytes are
+unreadable), a malformed `cm` or `Do` fails closed, a page whose own objects cannot be read gives every image its
+full-page figure, the full-page box is the larger of MediaBox and CropBox, resolution is compared in whole ppi,
+and the floorless rule moved into core (`readabilityFloor(spec, floor?)`). **Deferred:**
+
+- _medium_ · images drawn inside annotation appearance streams, tiling patterns or Type3 glyph procedures are not
+  walked, so an image used only there gets the full-page assumption and one also drawn normally keeps the normally
+  drawn (possibly higher) ppi. Fix later by adding those images' full-page fallback as candidates.
+- _low_ · inline-image `EI` detection can be fooled by binary data containing whitespace, `EI` and whitespace; it
+  mostly fails toward an unreadable page (the lower figure). Fix later by honouring the inline image's `/L` length
+  and filter-aware skipping.

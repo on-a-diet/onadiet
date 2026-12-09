@@ -136,7 +136,7 @@ describe('golden corpus: spacex-roadshow.pdf (9 MB, 60 pages, 224 images)', () =
     expect(balancedInfeasible.output).toBeNull()
     if (!balancedInfeasible.outcome.ok) {
       expect(balancedInfeasible.outcome.reason).toBe('TARGET_INFEASIBLE')
-      // "…without dropping below the balanced quality floor…" — unique to the floor-hit branch, so this
+      // "Smallest while holding the balanced quality floor…" — unique to the floor-hit branch, so this
       // proves the FLOOR bound (not a structural miss, whose message omits "quality floor").
       expect(balancedInfeasible.outcome.detail).toMatch(/quality floor/)
     }

@@ -242,16 +242,22 @@ default second; it is not ordered by strictness, and the table below is. The def
 **quality floor** (the minimum SSIM it must hold). Read them with `ladderForPlan(spec)`,
 `provisionalFloor(spec)`, or both at once via `tuningForPlan(spec)`.
 
-| Plan       | Lossless | SSIM floor | JPEG qualities tried | Downscale factors tried | Lossless-to-JPEG recode |
-| ---------- | -------- | ---------- | -------------------- | ----------------------- | ----------------------- |
-| `cleanse`  | yes      | 1          | none                 | 1                       | off                     |
-| `lowcarb`  | no       | 0.96       | 92, 88, 85           | 1, 0.85                 | on                      |
-| `balanced` | no       | 0.90       | 85, 80, 75, 70       | 1, 0.85, 0.7, 0.5       | on                      |
-| `keto`     | no       | 0.80       | 80, 70, 60, 50       | 1, 0.7, 0.5, 0.35       | on                      |
-| `crash`    | no       | 0 (none)   | 70, 55, 40, 30       | 1, 0.6, 0.4, 0.25       | on                      |
+| Plan       | Lossless | SSIM floor | Minimum ppi (PDF) | JPEG qualities tried | Downscale factors tried | Lossless-to-JPEG recode |
+| ---------- | -------- | ---------- | ----------------- | -------------------- | ----------------------- | ----------------------- |
+| `cleanse`  | yes      | 1          | none              | none                 | 1                       | off                     |
+| `lowcarb`  | no       | 0.96       | 200               | 92, 88, 85           | 1, 0.85                 | on                      |
+| `balanced` | no       | 0.90       | 150               | 85, 80, 75, 70       | 1, 0.85, 0.7, 0.5       | on                      |
+| `keto`     | no       | 0.80       | 120               | 80, 70, 60, 50       | 1, 0.7, 0.5, 0.35       | on                      |
+| `crash`    | no       | 0 (none)   | none              | 70, 55, 40, 30       | 1, 0.6, 0.4, 0.25       | on                      |
+
+The minimum ppi is the **readability floor**: on top of the SSIM floor, a PDF page image is never downscaled below
+that many pixels per inch at the size it is drawn on the page (`ImageLever.ppi` carries the image's resolution and
+`SlimConstraints.minPpi` the minimum; a candidate passes when `Math.round(ppi * scale) >= minPpi`, so resolution
+is compared in whole ppi, and scale 1 always passes). Read it with `readabilityFloor(spec, floor?)`.
 
 (Source of truth: the tables in `src/ladder.ts` and `src/plans.ts`. A request can override the floor; `0`
-means floorless, which is what the CLI's `--force` does.)
+means floorless, which is what the CLI's `--force` does: it also lifts a PDF's readability floor. Any other
+`floor` value changes only the SSIM floor.)
 
 ## The size search
 
@@ -268,7 +274,7 @@ means floorless, which is what the CLI's `--force` does.)
                      │
                      └── every image at its floor and still over?
                            would dropping the floor have reached it?
-                              yes -> infeasible-floor-hit   (loosen the floor / use crash)
+                              yes -> infeasible-floor-hit   (the quality or readability floor blocked it)
                               no  -> infeasible             (content or fixed bytes too big)
    (already at or under the target to begin with -> already-under, nothing touched)
 ```
@@ -276,26 +282,26 @@ means floorless, which is what the CLI's `--force` does.)
 Two properties worth knowing:
 
 - A chosen candidate is always strictly smaller than the original, so the search can never pick a bigger file.
-- Infeasibility is attributed honestly: `infeasible-floor-hit` means the quality floor was the binding
-  constraint, `infeasible` means even a floorless run could not get there.
+- Infeasibility is attributed honestly: `infeasible-floor-hit` means the quality floor or the readability floor
+  was the binding constraint, `infeasible` means even a floorless run could not get there.
 
 `fast: true` (with no `targetBytes`) evaluates only each image's gentlest operating point and still checks it
 against the floor, trading depth of savings for latency. It is ignored when a target is set.
 
 ## Everything it exports
 
-| Area              | Exports                                                                                                                                                                     |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sizes             | `parseSize`, `formatBytes`, `savedPercent`                                                                                                                                  |
-| Plans             | `DIET_PLANS`, `PLAN_SPECS`, `DEFAULT_PLAN`, `resolvePlan`; types `DietPlan`, `PlanSpec`                                                                                     |
-| Plan tuning       | `ladderForPlan`, `provisionalFloor`, `tuningForPlan`; type `PlanTuning`                                                                                                     |
-| Search            | `searchSize`; types `ImageLever`, `Ladder`, `SlimConstraints`, `SearchResult`, `ImageDecision`, `SlimOutcomeKind`, `Candidate`                                              |
-| Quality metric    | `ssimMetric`; type `QualityMetric`                                                                                                                                          |
-| Codec seams       | types `ImageCodec`, `RasterImage`, `EncodeParams`, `ImageFormat`                                                                                                            |
-| Adapter seam      | types `FormatAdapter`, `SlimRequest`, `SlimResult`, `Outcome`, `DietSuccess`, `DietFailure`, `Weight`, `WeightCause`, `FormatRequest`                                       |
-| Errors            | `OnadietError`, `throwIfAborted`; type `OnadietErrorCode`                                                                                                                   |
-| Folder helpers    | `matchGlob`, `includeExclude`, `isSafeRelativePath`, `outputRelPath`, `aggregateFolder`, `classifyByExtension`, `weighFolder`, `checkFolder`                                |
-| Folder data types | `FolderManifest`, `FolderFileEntry`, `FolderFileAction`, `FolderTotals`, `FolderFileKind`, `FolderWeighEntry`, `FolderWeighReport`, `FolderCheckEntry`, `FolderCheckReport` |
+| Area              | Exports                                                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sizes             | `parseSize`, `formatBytes`, `savedPercent`                                                                                                                                       |
+| Plans             | `DIET_PLANS`, `PLAN_SPECS`, `DEFAULT_PLAN`, `resolvePlan`; types `DietPlan`, `PlanSpec`                                                                                          |
+| Plan tuning       | `ladderForPlan`, `provisionalFloor`, `readabilityFloor`, `tuningForPlan`; type `PlanTuning`                                                                                      |
+| Search            | `searchSize`; types `ImageLever` (with `ppi?`), `Ladder`, `SlimConstraints` (with `minPpi?`), `SearchResult`, `ImageDecision`, `SlimOutcomeKind`, `Candidate`                    |
+| Quality metric    | `ssimMetric`; type `QualityMetric`                                                                                                                                               |
+| Codec seams       | types `ImageCodec`, `RasterImage`, `EncodeParams`, `ImageFormat`                                                                                                                 |
+| Adapter seam      | types `FormatAdapter`, `SlimRequest`, `SlimResult`, `Outcome`, `DietSuccess` (with `readability?`), `ReadabilityReport`, `DietFailure`, `Weight`, `WeightCause`, `FormatRequest` |
+| Errors            | `OnadietError`, `throwIfAborted`; type `OnadietErrorCode`                                                                                                                        |
+| Folder helpers    | `matchGlob`, `includeExclude`, `isSafeRelativePath`, `outputRelPath`, `aggregateFolder`, `classifyByExtension`, `weighFolder`, `checkFolder`                                     |
+| Folder data types | `FolderManifest`, `FolderFileEntry`, `FolderFileAction`, `FolderTotals`, `FolderFileKind`, `FolderWeighEntry`, `FolderWeighReport`, `FolderCheckEntry`, `FolderCheckReport`      |
 
 The full per-field reference is in the
 [API reference](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/api-reference.md).
@@ -314,7 +320,7 @@ or throw them from `weigh`.
 | `UNSUPPORTED_INPUT` | The bytes are not the adapter's format, cannot be parsed or decoded, are a multi-frame image, or no candidate output format could encode the image.                                                                                                                                                                                        | adapters (`DietFailure`, or thrown by `weigh`)       |
 | `SIGNED_PDF`        | The PDF carries a digital signature and re-saving would invalidate it. Pass `allowSigned: true` to proceed deliberately.                                                                                                                                                                                                                   | `@onadiet/pdf` (`DietFailure`)                       |
 | `ENCRYPTED_PDF`     | The PDF is encrypted or password-protected.                                                                                                                                                                                                                                                                                                | `@onadiet/pdf` (`DietFailure`, or thrown by `weigh`) |
-| `TARGET_INFEASIBLE` | The byte target cannot be met while holding the plan's quality floor, or cannot be met at all, or the best result is still over the target. Nothing is written.                                                                                                                                                                            | adapters (`DietFailure`)                             |
+| `TARGET_INFEASIBLE` | The byte target cannot be met while holding the plan's quality floor (and, for a PDF, its readability floor), or cannot be met at all, or the best result is still over the target. Nothing is written.                                                                                                                                    | adapters (`DietFailure`)                             |
 | `ABORTED`           | The request's `signal` aborted (cancellation or `AbortSignal.timeout`) mid-slim. Nothing is written. `throwIfAborted(signal)` throws it; adapters convert it to a failure.                                                                                                                                                                 | core (`throwIfAborted`), adapters (`DietFailure`)    |
 | `NOT_IMPLEMENTED`   | Reserved for a seam an adapter has not built. No code in this repository raises it today.                                                                                                                                                                                                                                                  | nothing yet                                          |
 

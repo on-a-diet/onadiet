@@ -125,7 +125,7 @@ The request every adapter's `slim()` takes:
 - **`SlimResult`** — `{ outcome: Outcome; output: Uint8Array | null }`. `output` is non-null **only** when a genuinely smaller file was produced (`null` on failure or kept-original).
 - **`Outcome`** = `DietSuccess | DietFailure` (discriminated on `ok`):
   - **`DietSuccess`** — `{ ok: true; inputBytes; outputBytes; plan; method: string; keptOriginal: boolean; readability?: ReadabilityReport }`. `readability` is set by the PDF adapter when at least one image was re-encoded.
-  - **`ReadabilityReport`** — `{ minPpi?: number; lowestPpi: number; assumedPlacements: number }`: `minPpi` is the plan's minimum effective resolution (absent for `crash`); `lowestPpi` is the lowest effective resolution, in pixels per inch (rounded), among the re-encoded images after slimming (it can sit below `minPpi` when an image was already below it: such an image is re-encoded at full size, never downscaled); `assumedPlacements` counts re-encoded images whose placement could not be measured and was assumed to fill the page.
+  - **`ReadabilityReport`** — `{ minPpi?: number; lowestPpi: number; assumedPlacements: number }`: `minPpi` is the minimum effective resolution in force (absent when no readability floor applied: the `crash` plan or a floorless request, `floor: 0` / `--force`); `lowestPpi` is the lowest effective resolution, in pixels per inch (rounded), among the re-encoded images after slimming (it can sit below `minPpi` when an image was already below it: such an image is re-encoded at full size, never downscaled); `assumedPlacements` counts re-encoded images whose placement could not be measured and was assumed to fill the page.
   - **`DietFailure`** — `{ ok: false; reason: OnadietErrorCode; detail: string }`
 - **`Weight`** — `{ bytes: number; causes: WeightCause[] }`; **`WeightCause`** — `{ label: string; bytes: number }`. Result of `weigh()`.
 
@@ -164,7 +164,7 @@ The extension interfaces (implement one to add a subject/codec/metric):
 - **`ImageCodec`** — `{ kind; decode(bytes): Promise<RasterImage>; encode(image, params: EncodeParams): Promise<Uint8Array> }`.
 - **`searchSize(images, fixedBytes, ladder, constraints): Promise<SearchResult>`** — the pure dual-constraint convergence loop (hit an optional byte target **and** hold the floor; greedy biggest-saving-first).
   - **`ImageLever.ppi?`** — the image's effective resolution where it is displayed; absent = unknown, so no readability limit applies to it. **`SlimConstraints.minPpi?`** — the minimum effective resolution; a candidate is allowed when its scale is `1`, its lever has no `ppi`, or `ppi × scale ≥ minPpi`. Both must be finite and `> 0` when present (else `INVALID_SIZE`). The floorless probe that tells `infeasible-floor-hit` from `infeasible` ignores both the SSIM floor and `minPpi`.
-  - **`readabilityFloor(spec: PlanSpec): number | undefined`** — a plan's minimum effective resolution in ppi, or `undefined` for `cleanse` and `crash`.
+  - **`readabilityFloor(spec: PlanSpec, floor?: number): number | undefined`** — a plan's minimum effective resolution in ppi, or `undefined` for `cleanse` and `crash` and for a floorless request (`floor === 0`, what `--force` sends). Any other `floor` leaves the plan's minimum in place.
 - **`ssimMetric: QualityMetric`** — mean SSIM over 8×8 luma blocks (Wang et al. 2004).
 - **`throwIfAborted(signal?): void`** — throws a typed `ABORTED` if the signal aborted.
 

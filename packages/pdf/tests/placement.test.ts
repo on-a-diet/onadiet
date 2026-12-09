@@ -19,8 +19,8 @@ async function flat(width: number, height: number): Promise<Buffer> {
 }
 
 type Content = string | Uint8Array
-/** A raw value for pdf-lib's `context.obj` (numbers, names via strings, arrays, dictionaries, refs). */
-type Raw = Parameters<PDFDocument['context']['obj']>[0]
+/** A raw dictionary literal for pdf-lib (numbers, names via strings, arrays, nested dictionaries, refs). */
+type Raw = NonNullable<Parameters<PDFDocument['context']['stream']>[1]>
 
 interface PageSpec {
   /** Page content: one stream, or several (a /Contents array). */
@@ -35,7 +35,7 @@ interface PageSpec {
   /** Use this stream as the whole `/Contents` (a direct reference, not an array); `content` is then unused. */
   readonly contentRef?: PDFRef
   /** Extra raw entries set on the page dictionary (for malformed-object cases). */
-  readonly pageEntries?: Readonly<Record<string, Raw>>
+  readonly pageEntries?: Raw
   /** Replace the page's `/Resources` entirely with this raw object. */
   readonly resources?: Raw
 }
@@ -48,7 +48,7 @@ async function placements(
   build: (ctx: {
     doc: PDFDocument
     ref: (name: string) => PDFRef
-    form: (content: Content, dict: Record<string, Raw>) => PDFRef
+    form: (content: Content, dict: Raw) => PDFRef
     stream: (content: Content) => PDFRef
   }) => PageSpec[],
   options?: MeasureOptions,
@@ -64,7 +64,7 @@ async function placements(
     if (found === undefined) throw new Error(`no image ${name}`)
     return found
   }
-  const form = (content: Content, dict: Record<string, Raw>): PDFRef =>
+  const form = (content: Content, dict: Raw): PDFRef =>
     doc.context.register(
       doc.context.flateStream(bytesOf(content), {
         Type: 'XObject',
@@ -84,8 +84,8 @@ async function placements(
     )
     const xobjects: Record<string, PDFRef> = { ...spec.images, ...spec.forms }
     page.node.set(PDFName.of('Resources'), doc.context.obj(spec.resources ?? { XObject: xobjects }))
-    for (const [key, value] of Object.entries(spec.pageEntries ?? {})) {
-      page.node.set(PDFName.of(key), doc.context.obj(value))
+    for (const [key, value] of doc.context.obj(spec.pageEntries ?? {}).entries()) {
+      page.node.set(key, value)
     }
     if (spec.cropBox !== undefined) page.setCropBox(...spec.cropBox)
     if (spec.userUnit !== undefined)
@@ -297,7 +297,7 @@ describe('measurePlacements — pages whose own objects cannot be read', () => {
   // Page 1 draws the 600 px image 2 in wide (300 ppi). Page 2 is broken and may draw it at any size, so
   // the image takes page 2's full-page figure (a square 600 px image over the 11 in side = 54.5 ppi) when that is lower.
   const withBrokenSecondPage = async (
-    broken: Record<string, Raw>,
+    broken: Raw,
     resources?: Raw,
   ): Promise<ImagePlacement | undefined> => {
     const r = await placements({ a: 600 }, ({ ref }) => [

@@ -158,8 +158,8 @@ slimmed report.pdf: 41 MB → 4.7 MB (88.6% off, re-encoded 224 images: q70@50%)
 
 For a PDF, the second line says how legible the page images stay: no image was downscaled below the plan's
 minimum resolution (`lowcarb` 200 ppi, `balanced` 150, `keto` 120). If an image was already below the minimum it
-reads `none downscaled below 150 ppi (lowest image 59 ppi, already below)`; `crash` has no floor
-(`readability: no floor (crash); lowest image 75 ppi`); and `, N placements assumed full-page` is added when a
+reads `none downscaled below 150 ppi (lowest image 59 ppi, already below)`; when no readability floor applied
+(the `crash` plan, or `--force` on any plan) it reads `readability: no floor; lowest image 75 ppi`; and `, N placements assumed full-page` is added when a
 page's content could not be read and its images were assumed to fill the page.
 
 See what it weighs before deciding:
@@ -199,7 +199,7 @@ diet report.pdf --to 5mb --json
 A target that cannot be met without visible loss is reported, not faked (exit 1, nothing written):
 
 ```text
-report.pdf: TARGET_INFEASIBLE — Smallest while holding the balanced quality floor and keeping small print readable (≥ 150 ppi) is ~9100000 bytes. Try a more aggressive plan (keto/crash) or a higher target.
+report.pdf: TARGET_INFEASIBLE — Smallest while holding the balanced quality floor and keeping small print readable (≥ 150 ppi) is ~9100000 bytes. Try a more aggressive plan (keto/crash), no floor (--force), or a higher target.
 ```
 
 A folder, each file capped, to a chosen output directory:
