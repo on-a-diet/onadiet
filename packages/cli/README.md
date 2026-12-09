@@ -126,7 +126,7 @@ Full walkthrough:
 | `--plan <name>`                                  | slim / plan                       | `cleanse`, `balanced` (default), `lowcarb`, `keto` or `crash`.                                                                                                                                |
 | `--format <fmt>`                                 | images                            | `keep` (default), `auto`, `jpeg`, `png`, `webp` or `avif`. Ignored for PDFs.                                                                                                                  |
 | `--out <dir>`                                    | slim / plan                       | Output directory. A file keeps its name in that directory; a folder is mirrored into it.                                                                                                      |
-| `--force`, `--allow-signed`                      | slim / plan                       | Proceed on a signed PDF (the signature will be invalidated) and drop the quality floor to chase the number.                                                                                   |
+| `--force`, `--allow-signed`                      | slim / plan                       | Proceed on a signed PDF (the signature will be invalidated) and drop the SSIM quality floor to chase the number (a PDF's readability floor stays).                                            |
 | `--fast`                                         | slim / plan                       | Encode once at the plan's nominal quality and skip the size search. Cannot be combined with a byte target.                                                                                    |
 | `--max <size>`                                   | `check`                           | Per-file budget.                                                                                                                                                                              |
 | `--max-total <size>`                             | `check`                           | Whole-folder budget (on a single file it acts as that file's budget; with both, the smaller wins).                                                                                            |
@@ -153,7 +153,14 @@ diet report.pdf --to 5mb
 
 ```text
 slimmed report.pdf: 41 MB → 4.7 MB (88.6% off, re-encoded 224 images: q70@50%) → report.diet.pdf
+  readability: kept ≥ 150 ppi (lowest image 168 ppi)
 ```
+
+For a PDF, the second line says how legible the page images stay: no image was downscaled below the plan's
+minimum resolution (`lowcarb` 200 ppi, `balanced` 150, `keto` 120). If an image was already below the minimum it
+reads `none downscaled below 150 ppi (lowest image 59 ppi, already below)`; `crash` has no floor
+(`readability: no floor (crash); lowest image 75 ppi`); and `, N placements assumed full-page` is added when a
+page's content could not be read and its images were assumed to fill the page.
 
 See what it weighs before deciding:
 
@@ -184,14 +191,15 @@ diet report.pdf --to 5mb --json
   "outputBytes": 4700000,
   "savedPercent": 88.6,
   "plan": "balanced",
-  "method": "re-encoded 224 images: q70@50%"
+  "method": "re-encoded 224 images: q70@50%",
+  "readability": { "minPpi": 150, "lowestPpi": 168, "assumedPlacements": 0 }
 }
 ```
 
 A target that cannot be met without visible loss is reported, not faked (exit 1, nothing written):
 
 ```text
-report.pdf: TARGET_INFEASIBLE — Smallest without dropping below the balanced quality floor is ~9100000 bytes. Try a more aggressive plan (keto/crash), a lower floor (--force), or a higher target.
+report.pdf: TARGET_INFEASIBLE — Smallest while holding the balanced quality floor and keeping small print readable (≥ 150 ppi) is ~9100000 bytes. Try a more aggressive plan (keto/crash) or a higher target.
 ```
 
 A folder, each file capped, to a chosen output directory:

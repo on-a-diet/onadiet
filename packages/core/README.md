@@ -91,14 +91,14 @@ a result.
 detect → weigh → plan → slim → verify → report
 ```
 
-| Stage    | Who does it                                                                                |
-| -------- | ------------------------------------------------------------------------------------------ |
-| `detect` | The adapter's `detect(bytes)`: does this file look like my format?                         |
-| `weigh`  | The adapter's `weigh(bytes)`: total size and what contributes to it (`Weight`).            |
-| `plan`   | Core: `resolvePlan`, `ladderForPlan`, `provisionalFloor` turn a plan name into a contract. |
-| `slim`   | The adapter, driving core's `searchSize` through an `ImageLever` it builds.                |
-| `verify` | Core's `ssimMetric` scores each candidate against the original; the floor is enforced.     |
-| `report` | The CLI formats the `Outcome` / `SlimResult` into a receipt.                               |
+| Stage    | Who does it                                                                                                    |
+| -------- | -------------------------------------------------------------------------------------------------------------- |
+| `detect` | The adapter's `detect(bytes)`: does this file look like my format?                                             |
+| `weigh`  | The adapter's `weigh(bytes)`: total size and what contributes to it (`Weight`).                                |
+| `plan`   | Core: `resolvePlan`, `ladderForPlan`, `provisionalFloor`, `readabilityFloor` turn a plan name into a contract. |
+| `slim`   | The adapter, driving core's `searchSize` through an `ImageLever` it builds.                                    |
+| `verify` | Core's `ssimMetric` scores each candidate against the original; the floor is enforced.                         |
+| `report` | The CLI formats the `Outcome` / `SlimResult` into a receipt.                                                   |
 
 This package is the pure middle of that loop. The adapters supply the real `detect`, `weigh`, and the codec
 side of `slim`.

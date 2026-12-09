@@ -450,9 +450,10 @@
                   <td class="mono">--force · --allow-signed</td>
                   <td class="mono">—</td>
                   <td>
-                    Proceed on a signed PDF <b>and</b> drop the quality floor (<span class="mono"
+                    Proceed on a signed PDF <b>and</b> drop the SSIM quality floor (<span
+                      class="mono"
                       >floor = 0</span
-                    >).
+                    >). A PDF's readability floor stays.
                   </td>
                 </tr>
                 <tr>
@@ -499,7 +500,10 @@
               a measured perceptual floor (SSIM), so <span class="mono">lowcarb</span> stays
               visually lossless and only <span class="mono">crash</span> accepts visible loss. If a
               target can't be met above the floor, <span class="mono">diet</span> refuses honestly
-              rather than returning garbage.
+              rather than returning garbage. In a PDF, the lossy plans also never downscale a page
+              image below a minimum resolution (<span class="mono">lowcarb</span> 200 ppi,
+              <span class="mono">balanced</span> 150, <span class="mono">keto</span> 120), so small
+              print stays legible.
             </p>
           </div>
           <div class="menu">

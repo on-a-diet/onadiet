@@ -172,7 +172,7 @@ the gentle end; `balanced` (default) trades more quality for more shrink; `keto`
 - **Signed / form PDFs are refused, not silently broken.** If onadiet warns that a
   PDF is signed, do **not** blindly re-run with `--force` — surface the warning and
   confirm the user accepts it first. Note `--force` also **drops the perceptual
-  quality floor** (it chases the size number and may visibly degrade output), so it's
+  (SSIM) quality floor** (it chases the size number and may visibly degrade output), so it's
   a deliberate override, not a default retry.
 - **No network, ever** — if a task seems to need uploading, that's a sign onadiet
   isn't the right tool, not a reason to reach for a cloud service.

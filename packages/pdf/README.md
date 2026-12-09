@@ -108,7 +108,8 @@ deliberately not exported: they would leak pdf-lib types onto consumers.
       |
       v
  3. PLAN        resolvePlan(plan) -> ladder (qualities x scales) and quality floor
-      |         (request.floor overrides the plan's floor)
+      |         (request.floor overrides the plan's SSIM floor only; the plan's minimum
+      |          ppi, the readability floor, always applies)
       v
  4. FIND        every image XObject; keep only the eligible ones (next section)
       |         decode each eligible image once to a raster (kept for step 7)
@@ -116,11 +117,13 @@ deliberately not exported: they would leak pdf-lib types onto consumers.
  5. SEARCH      core searchSize over one lever per image. A lever re-encodes at a
       |         (quality, scale) point, decodes it back, resamples to the original
       |         size and scores SSIM. Evaluations are memoized per quality:scale.
-      |         The search keeps only points whose SSIM >= floor, and (with a target)
+      |         The search keeps only points whose SSIM >= floor and whose effective
+      |         resolution (image ppi x scale) is >= the plan's minimum ppi (scale 1 is
+      |         always allowed), and (with a target)
       |         greedily takes the largest saving until the total fits.
       v
       +-- already-under        -> kept original ("already under target")
-      +-- infeasible-floor-hit -> TARGET_INFEASIBLE (names the quality floor)
+      +-- infeasible-floor-hit -> TARGET_INFEASIBLE (names the quality and readability floors)
       +-- infeasible           -> TARGET_INFEASIBLE (even the most aggressive point misses)
       |
       v  (under-target or slimmed-plan-only)
@@ -294,7 +297,15 @@ const result = await pdfAdapter.slim(input, {
 const signed = await pdfAdapter.slim(input, { plan: 'balanced', allowSigned: true })
 ```
 
-Request fields this adapter reads: `plan`, `targetBytes`, `floor`, `allowSigned`, `fast`, `signal`. `format` and
+**Readability floor.** On top of the SSIM floor, no page image is downscaled below a per-plan minimum effective
+resolution: `lowcarb` 200 ppi, `balanced` 150, `keto` 120, `cleanse` and `crash` none. The adapter reads each
+page's content stream to learn the size every image is drawn at (an image never drawn, or on a page whose content
+it cannot read, is assumed to fill its page). Scale 1 is always allowed, so an image already below the minimum is
+only re-encoded. A successful slim reports `outcome.readability` (`minPpi` when the plan has one, `lowestPpi`
+among the re-encoded images, and `assumedPlacements`). The full description is in the
+[PDF guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/pdf.md#the-readability-floor).
+
+Request fields this adapter reads: `plan`, `targetBytes`, `floor` (the SSIM floor only), `allowSigned`, `fast`, `signal`. `format` and
 `serialFormats` are for the image adapter and are ignored here.
 
 ## Every outcome and error
@@ -316,19 +327,19 @@ reads `slimmed <file>: <in> → <out> (<N>% off, <method>) → <path>`. CLI exit
 
 ### Failures (`ok: false`)
 
-| `reason`            | Receipt text (`detail`)                                                                                                                                         | When                                                                                                              |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `UNSUPPORTED_INPUT` | `Not a PDF (no %PDF- header).`                                                                                                                                  | no `%PDF-` in the first 1,024 bytes                                                                               |
-| `UNSUPPORTED_INPUT` | `Could not parse PDF: <parser message>`                                                                                                                         | pdf-lib cannot parse it                                                                                           |
-| `UNSUPPORTED_INPUT` | `Could not decode image: <message>` or `Could not slim PDF: <message>`                                                                                          | an unexpected failure while applying changes (images that fail to decode during the scan are skipped, not failed) |
-| `ENCRYPTED_PDF`     | `Encrypted/password-protected PDF.`                                                                                                                             | the document is encrypted                                                                                         |
-| `SIGNED_PDF`        | `Signed PDF — re-saving would invalidate the signature. Pass allowSigned to override.`                                                                          | signature detected and `allowSigned` is not `true`                                                                |
-| `TARGET_INFEASIBLE` | `Smallest without dropping below the <plan> quality floor is ~<N> bytes. Try a more aggressive plan (keto/crash), a lower floor (--force), or a higher target.` | the floor, not the ladder, blocked the target: dropping the floor would have reached it                           |
-| `TARGET_INFEASIBLE` | `Can't reach the target even at this plan's most aggressive settings (smallest ~<N> bytes).`                                                                    | even without the floor the plan's ladder cannot reach the target (or the file has no slimmable images)            |
-| `TARGET_INFEASIBLE` | `Best result <N> bytes is still over the <T>-byte target.`                                                                                                      | the rebuilt file, after the real save, is over the target                                                         |
-| `UNKNOWN_PLAN`      | `Unknown diet plan: "<name>". Try: cleanse, balanced, lowcarb, keto, crash.`                                                                                    | the plan name is not recognised                                                                                   |
-| `INVALID_SIZE`      | `floor must be between 0 and 1, got <x>` or `targetBytes must be a positive number, got <x>`                                                                    | an out-of-range `floor` or a non-positive `targetBytes`                                                           |
-| `ABORTED`           | `The slim was aborted (cancellation or timeout).`                                                                                                               | the `signal` aborted at any check point; nothing is produced                                                      |
+| `reason`            | Receipt text (`detail`)                                                                                                                                                                                           | When                                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `UNSUPPORTED_INPUT` | `Not a PDF (no %PDF- header).`                                                                                                                                                                                    | no `%PDF-` in the first 1,024 bytes                                                                               |
+| `UNSUPPORTED_INPUT` | `Could not parse PDF: <parser message>`                                                                                                                                                                           | pdf-lib cannot parse it                                                                                           |
+| `UNSUPPORTED_INPUT` | `Could not decode image: <message>` or `Could not slim PDF: <message>`                                                                                                                                            | an unexpected failure while applying changes (images that fail to decode during the scan are skipped, not failed) |
+| `ENCRYPTED_PDF`     | `Encrypted/password-protected PDF.`                                                                                                                                                                               | the document is encrypted                                                                                         |
+| `SIGNED_PDF`        | `Signed PDF — re-saving would invalidate the signature. Pass allowSigned to override.`                                                                                                                            | signature detected and `allowSigned` is not `true`                                                                |
+| `TARGET_INFEASIBLE` | `Smallest while holding the <plan> quality floor and keeping small print readable (≥ <P> ppi) is ~<N> bytes. Try a more aggressive plan (keto/crash) or a higher target.` (the ppi clause is omitted for `crash`) | a floor, not the ladder, blocked the target: dropping the SSIM and readability floors would have reached it       |
+| `TARGET_INFEASIBLE` | `Can't reach the target even at this plan's most aggressive settings (smallest ~<N> bytes).`                                                                                                                      | even without the floor the plan's ladder cannot reach the target (or the file has no slimmable images)            |
+| `TARGET_INFEASIBLE` | `Best result <N> bytes is still over the <T>-byte target.`                                                                                                                                                        | the rebuilt file, after the real save, is over the target                                                         |
+| `UNKNOWN_PLAN`      | `Unknown diet plan: "<name>". Try: cleanse, balanced, lowcarb, keto, crash.`                                                                                                                                      | the plan name is not recognised                                                                                   |
+| `INVALID_SIZE`      | `floor must be between 0 and 1, got <x>` or `targetBytes must be a positive number, got <x>`                                                                                                                      | an out-of-range `floor` or a non-positive `targetBytes`                                                           |
+| `ABORTED`           | `The slim was aborted (cancellation or timeout).`                                                                                                                                                                 | the `signal` aborted at any check point; nothing is produced                                                      |
 
 Signature detection is deliberately cautious: any of the AcroForm `SigFlags` "signatures exist" bit, an
 AcroForm field of type `/Sig` (searched through nested `/Kids`, depth-limited), or a document `/Perms` entry
@@ -342,6 +353,7 @@ counts as signed. When unsure it refuses.
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FormatAdapter` conformance (from `@onadiet/testkit`) | `tests/adapter.test.ts`                                                                               | kind is set; detect accepts a PDF and rejects other bytes; `weigh` causes sum to the total; `weigh` of junk throws `OnadietError`; `slim` never grows the file; `slim` of junk returns `ok: false`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ImageCodec` and `QualityMetric` conformance          | `tests/image-codec.test.ts`                                                                           | the JPEG codec and `ssimMetric` pass the shared seam spec                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Placement reader (readability floor)                  | `tests/placement.test.ts`, `tests/content-stream.test.ts`                                             | exact ppi from `cm`; nested forms with `/Matrix`; rotation; several drawings (lowest wins); full-page assumption for undrawn images; fallback for an oversize, malformed, unsupported-filter or recursive stream; inline images, strings and comments never mistaken for drawings                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Adapter unit tests                                    | `tests/adapter.test.ts`, `tests/slim.test.ts`                                                         | `detect` after leading junk; error mapping (non-PDF, encrypted, parse failure); byte target hit; plan-only slimming; floor really binds; grayscale stays grayscale; multi-image; signed refused / `allowSigned`; encrypted refused; infeasible target; already-under; text-only kept; soft-masked image skipped; abort; invalid floor and unknown plan map to failures                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Image enumeration, signature and lever tests          | `tests/pdf-images.test.ts`, `tests/levers.test.ts`, `tests/image-codec.test.ts`, `tests/slim.test.ts` | enumeration finds an image with its dimensions and byte size; a plain `DCTDecode` image is slimmable and a soft-masked one is not; the array filter form `[ /DCTDecode ]` is accepted; ICC-based RGB (`/N 3`) and gray (`/N 1`) images are accepted and slimmed with the colour-space object unchanged, while `/N 4`, Indexed, Separation, Lab and Cal colour spaces, an ICC image with decode parameters, and a bit depth other than 8 are rejected; decoding returns the stored samples even when the JPEG embeds its own profile; CMYK JPEG data under a gray or RGB colour space, and a gray JPEG under DeviceRGB, are left untouched; a filter chain and real decode parameters (plain or array form) are rejected; a signed PDF is detected by `SigFlags` and a plain one is not; one lever per slimmable image, soft-masked images skipped, evaluations memoized. Signature detection through `/Sig` fields, `/Kids` and `/Perms`, the `/Mask` and `/Decode` variants, and the decode-failure path have no dedicated test. |
 | Replace-in-place probe                                | `tests/integration/image-replace.probe.test.ts`                                                       | on a generated one-image PDF, replacing the image stream by hand (sharp and pdf-lib, not through `slim`) gives a smaller, re-parseable PDF with the same page count                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -369,9 +381,9 @@ ordering and margins, not exact bytes). Floor-limited, plan-only savings of the 
 | Plan       | SSIM floor | Saved                    |
 | ---------- | ---------- | ------------------------ |
 | `cleanse`  | 1.0        | about 0% (kept original) |
-| `lowcarb`  | 0.96       | about 10%                |
-| `balanced` | 0.90       | about 47%                |
-| `keto`     | 0.80       | about 59%                |
+| `lowcarb`  | 0.96       | about 6%                 |
+| `balanced` | 0.90       | about 37%                |
+| `keto`     | 0.80       | about 48%                |
 | `crash`    | none       | about 64%                |
 
 The integration test asserts the `cleanse` no-op and the ordering `lowcarb` > `balanced` > `keto`; the `cleanse`
@@ -381,13 +393,15 @@ on how many of their images are plain JPEGs.
 
 ## Source map
 
-| File                 | Role                                                                             |
-| -------------------- | -------------------------------------------------------------------------------- |
-| `src/adapter.ts`     | `pdfAdapter`: header scan, load and guards, the `slim` flow, receipt wording     |
-| `src/pdf-images.ts`  | find image XObjects, the eligibility rule, replace-in-place, signature detection |
-| `src/levers.ts`      | builds one core `ImageLever` per eligible image (decode once, memoized evaluate) |
-| `src/image-codec.ts` | `sharpImageCodec`: JPEG-only sharp/mozjpeg codec, pixel cap, resample            |
-| `src/index.ts`       | the public exports                                                               |
+| File                    | Role                                                                             |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `src/adapter.ts`        | `pdfAdapter`: header scan, load and guards, the `slim` flow, receipt wording     |
+| `src/pdf-images.ts`     | find image XObjects, the eligibility rule, replace-in-place, signature detection |
+| `src/levers.ts`         | builds one core `ImageLever` per eligible image (decode once, memoized evaluate) |
+| `src/placement.ts`      | reads page content streams to find each image's drawn size, so its effective ppi |
+| `src/content-stream.ts` | bounded content-stream tokenizer behind the placement reader                     |
+| `src/image-codec.ts`    | `sharpImageCodec`: JPEG-only sharp/mozjpeg codec, pixel cap, resample            |
+| `src/index.ts`          | the public exports                                                               |
 
 ## License
 

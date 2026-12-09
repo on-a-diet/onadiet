@@ -79,6 +79,28 @@ Trusted Publishing (OIDC)** + `--provenance`, no npm token) is added — replaci
 releases; activation needs a one-time per-package trusted-publisher config on npm + a required reviewer on
 the `release` environment.
 
+**PDF readability floor, shipped.** On top of the unchanged SSIM floor, a PDF page image is never downscaled below
+a per-plan minimum effective resolution (`lowcarb` 200 ppi, `balanced` 150, `keto` 120; `cleanse` and `crash`
+none), so 6-pt fine print stays legible; the numbers come from a measurement on 6-pt print drawn from 300-ppi
+scans. Placement is read from the page content streams (`q`/`Q`/`cm`, nested forms, bounded work on untrusted
+input), with a full-page assumption when it cannot be measured. The `infeasible-floor-hit` message now names the
+floors instead of suggesting `--force`; the receipt and `--json` gain a `readability` summary. Measured effect on
+the 9 MB deck: `lowcarb` ~10% → ~6%, `balanced` ~47% → ~37%, `keto` ~59% → ~48%, `crash` unchanged at ~64% (its
+slide images sit mostly at or under the minimums, so they are re-encoded but not downscaled); the published tables
+were updated. See [the readability floor](./guide/pdf.md#the-readability-floor). Follow-ups:
+
+- Standalone images have no readability floor yet (`@onadiet/image` is unchanged); a size-in-inches is not known
+  for a loose image file.
+- Lossless JPEG re-pack (re-compress the entropy coding without changing pixels) as a no-downscale saving that
+  needs no resolution floor.
+- Resolution-targeted ladders: derive each image's scale steps from its own ppi toward the plan's minimum, instead
+  of the fixed per-plan scale list, so an image just above the minimum can still take a smaller step.
+- Folder runs (`diet ./folder`) report each file's method only; the per-file `readability` summary is not in the
+  folder manifest yet.
+- The `TARGET_INFEASIBLE` receipt estimate for a plan-only run is still pessimistic (see the deferred findings
+  log); the README `--to 5mb` and `--to 6mb` transcripts are recorded runs of the published 0.1.1 release and will
+  be re-recorded with the next release.
+
 ## Decisions locked
 
 - **Product:** local, no-upload CLI (`diet`) + library (`@onadiet/core`) that slims files/PDFs/images/
