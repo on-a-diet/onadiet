@@ -12,6 +12,21 @@ in `.changeset/config.json`). The publish job works the publish order out from t
 every family package it depends on or peers with. The workflow names its packages in one place,
 `PUBLISHED_PACKAGES`, and `pnpm check:release` fails when that list and the workspace disagree.
 
+## Table of contents
+
+- [Where this project stands](#where-this-project-stands)
+- [Workspace dependency pins](#workspace-dependency-pins)
+- [TL;DR: cutting a release](#tldr-cutting-a-release)
+- [Security checklist before the tag](#security-checklist-before-the-tag)
+- [The version bump](#the-version-bump)
+- [What the automation does](#what-the-automation-does)
+- [A manual run](#a-manual-run)
+- [Why tokenless](#why-tokenless)
+- [One-time setup](#one-time-setup)
+- [Bootstrapping a name](#bootstrapping-a-name)
+- [Manual or break-glass release](#manual-or-break-glass-release)
+- [Troubleshooting](#troubleshooting)
+
 ## Where this project stands
 
 - **Five packages are published; one workspace package is not.** `onadiet` (the CLI, in `packages/cli`),
@@ -42,21 +57,6 @@ range would let a later release of one package change what an already-installed 
 the older tarball ever saw. A fix to one package still reaches users, because every release republishes all of them.
 `tests/scripts/workspace-pins.test.mjs` fails when any publishable `packages/*/package.json` depends on another
 publishable package with a different range.
-
-## Table of contents
-
-- [Where this project stands](#where-this-project-stands)
-- [Workspace dependency pins](#workspace-dependency-pins)
-- [TL;DR: cutting a release](#tldr-cutting-a-release)
-- [Security checklist before the tag](#security-checklist-before-the-tag)
-- [The version bump](#the-version-bump)
-- [What the automation does](#what-the-automation-does)
-- [A manual run](#a-manual-run)
-- [Why tokenless](#why-tokenless)
-- [One-time setup](#one-time-setup)
-- [Bootstrapping a name](#bootstrapping-a-name)
-- [Manual or break-glass release](#manual-or-break-glass-release)
-- [Troubleshooting](#troubleshooting)
 
 ## TL;DR: cutting a release
 
@@ -94,7 +94,7 @@ Figure — a release (expected; the order and the permissions are those of relea
  ──────────                         ──────────────────────────────────────────────────────────────────
  pnpm version:packages
  cut CHANGELOG [Unreleased] ─► PR ─► CI green ─► squash-merge to main
- git tag v0.1.0 <sha> ─► git push origin v0.1.0
+ git tag v0.2.0 <sha> ─► git push origin v0.2.0
                                      │
                                      ▼
                                     verify          contents: read, actions: read; no id-token, no write, no environment
@@ -108,7 +108,7 @@ Figure — a release (expected; the order and the permissions are those of relea
                                      ▼
                                     github-release  contents: write; only after a real publish from a tag push
                                          registry check (set, version, provenance), notes from CHANGELOG,
-                                         gh release create v0.1.0
+                                         gh release create v0.2.0
 ```
 
 Nothing reaches npm before the approval. Everything in `verify` has passed before you are asked; after it, `publish`
@@ -120,13 +120,13 @@ is the one that cannot be taken back.
 Walk this list on the commit the tag will go on, before step 5 above. Each line is a thing to look at, not a gate that
 runs for you.
 
-- [ ] **Dependency audit clean.** `node ./scripts/audit-release.mjs --level=high` (the release job runs it again and
+- [ ] **Dependency audit clean.** `node ./scripts/audit-release.mjs --level=high` (the `verify` job runs it again and
       refuses what it refuses).
 - [ ] **Code scanning clean on `main`.** Read the default branch's code-scanning alerts: a pull request's check shows
       only the lines it changed.
 - [ ] **`main` is green** for the commit being tagged, on every Node version CI runs; `verify` builds on the one in
       `.nvmrc` only.
-- [ ] **The leak scan is clean,** on the tracked files and on the packed tarballs (the release job scans them too,
+- [ ] **The leak scan is clean,** on the tracked files and on the packed tarballs (the `verify` job scans them too,
       with the private needles from the `LEAK_SCAN_EXTRA` secret).
 - [ ] **The workflows' permissions are unchanged,** or each change was reviewed: compare the `permissions:` blocks of
       `.github/workflows/release.yml` and the others with the previous tag.
@@ -136,15 +136,20 @@ runs for you.
       `publish, stage publish`. Nothing in CI can read it.
 - [ ] **No package name is new.** A name that was never published must be [bootstrapped](#bootstrapping-a-name) first.
 - [ ] **Version tags can be created only by the maintainer.** A tag ruleset (Settings, Rules, Rulesets, target tags,
-      pattern `v*`) restricts creating, updating and deleting `v*` tags to the maintainer, whose bypass is the only one on the
-      ruleset. The maintainer's identity pushes the tag (by hand, or an agent with the
-      maintainer's credentials), so no workflow needs a bypass. The workflow's
+      pattern `v*`) restricts creating, updating and deleting `v*` tags to the repository Admin role, the ruleset's only
+      bypass actor (bypass mode: always). Today only the maintainer holds Admin, and any admin can also edit the
+      ruleset, so the admin list is the boundary: review it before each release. The maintainer's identity pushes the
+      tag (by hand, or an agent with the maintainer's credentials), so no workflow needs a bypass. The workflow's
       "tagged commit is on `main`" check runs from the tagged commit's own copy of `release.yml`, so a tag on a branch
       whose workflow file was edited could skip it; the required reviewer on `release` is the gate that remains then,
       so read the commit the `verify` summary shows before approving.
+- [ ] **The repository settings still read back as set.** Read, never change, from the maintainer's shell:
+      `gh api repos/on-a-diet/onadiet/actions/permissions --jq .sha_pinning_required`,
+      `gh api repos/on-a-diet/onadiet --jq '.security_and_analysis, .delete_branch_on_merge'` and
+      `gh api repos/on-a-diet/onadiet/private-vulnerability-reporting`.
 - [ ] **`LEAK_SCAN_EXTRA` is readable by write access.** As a repository secret it is available to a workflow that
       someone with write access dispatches on any branch, so the private names it holds are as private as the list of
-      people who can push branches. Keep that list short, and do not put a credential in it: it holds names, never
+      people who can push branches, and to any dependency code that runs in CI or in `verify`. Keep that list short, and do not put a credential in it: it holds names, never
       secrets.
 
 ## The version bump
@@ -211,7 +216,8 @@ change the tarballs it uploads, which is why the leak scan reads those very file
   without protection, so the check has to stop the run before `publish` starts.
 - **Re-runs the gates** (lint, format check, type check, tests, the release scripts' tests) against the exact commit
   being published. It does not repeat CI's slower jobs or its Node matrix: it builds on `.nvmrc`. The private needles
-  are not passed to it.
+  are not in those steps' environment, but that is not isolation: every step runs as the same user in the same checkout
+  after the dependencies' code has run, and could be changed by it. They hold names, never credentials.
 - **Audits what ships** (`./scripts/audit-release.mjs --level=high`): an advisory at or above `high` that reaches a
   published package blocks. It is repeated here because it is the one gate whose verdict changes with no commit at all.
 - **Builds, smoke-tests, then packs the tarballs** with `pnpm pack` (which writes the exact versions of the family into
@@ -346,9 +352,10 @@ Configured once, outside the repository; documented here so the pipeline can be 
 
 - `main` **branch-protected**: pull requests required, the CI checks required, force-pushes and deletions blocked,
   and administrators included.
-- A **tag ruleset** on `v*`: creating, updating and deleting a release tag is limited to the maintainer, the only bypass actor on
-  the ruleset. The maintainer's identity pushes the tag (by hand, or an agent with the maintainer's credentials), so
-  no bypass is needed for a workflow.
+- A **tag ruleset** on `v*`: creating, updating and deleting a release tag is limited to the repository Admin role, the ruleset's only
+  bypass actor (bypass mode: always). Today only the maintainer holds Admin, and any admin can also edit the ruleset,
+  so the admin list is the boundary: review it before each release. The maintainer's identity pushes the tag (by hand,
+  or an agent with the maintainer's credentials), so no bypass is needed for a workflow.
 - A **repository secret `LEAK_SCAN_EXTRA`** (required for a release): extra patterns the release must never ship
   (private names), one regular expression per line, the same content as a gitignored `.leak-needles` file in the main
   checkout. The tarball scan always runs with `--require-extra` and stops when no pattern is supplied.
@@ -434,7 +441,7 @@ This path publishes **without provenance** (there is no workflow identity to att
 | `npm error unable to authenticate`, or a package fails to publish after others did | The Trusted Publisher binding is missing, its repository, workflow or environment do not match exactly, or "Allow npm publish" is unticked. Check `npm trust list <name>`, then follow the partial-publish row below.                                                                                                                                       |
 | Provenance missing on a published package                                          | `id-token: write` was dropped from the `publish` job, or the job ran on a self-hosted runner. `github-release` fails on it, so no Release is created for such a version.                                                                                                                                                                                    |
 | A publish failed PART-WAY through the family                                       | Some packages are on the registry at this version, immutably, and the rest are not. **Do not re-run the workflow**: the registry probe refuses, correctly, and a re-run publishes nothing more. Recovery is a **patch release of the whole family**: fix what failed (the log names the package), then a patch changeset and the TL;DR at the next version. |
-| `github-release` fails at `verify-published`                                       | The registry has not caught up (the script retries for about two minutes), or a package is missing or unattested. Use "Re-run failed jobs", which skips the green `verify` and `publish`. A full re-run stops at the already-on-the-registry guard, by design.                                                                                              |
+| `github-release` fails at `verify-published`                                       | The registry has not caught up (the script polls each package for about a minute and a half: 8 tries, 12 s apart), or a package is missing or unattested. Use "Re-run failed jobs", which skips the green `verify` and `publish`. A full re-run stops at the already-on-the-registry guard, by design.                                                      |
 | `gh release create` failed after a successful publish                              | Use "Re-run failed jobs". If the Release must be made by hand: `node ./scripts/changelog-section.mjs v<version> > notes.md`, then `gh release create v<version> --title v<version> --notes-file notes.md --verify-tag`.                                                                                                                                     |
 | A publish logs `PUT 200` but `npm view` returns 404 for minutes                    | npm acknowledges on the write path and serves reads from a replica that lags. The publish succeeded; confirm with `npm access get status <pkg>`.                                                                                                                                                                                                            |
 | `npm i <package>` cannot resolve a sibling at `X.Y.Z`                              | The family is mid-publish or a package was published alone. The packages are published together and pin each other; wait for the run to finish.                                                                                                                                                                                                             |
