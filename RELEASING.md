@@ -1,5 +1,7 @@
 # Releasing onadiet
 
+Status: no release has run through this pipeline yet; 0.1.0 and 0.1.1 were published by hand.
+
 How a new version of the five packages, `onadiet`, `@onadiet/core`, `@onadiet/image`, `@onadiet/pdf` and `@onadiet/svg`, reaches npm: a maintainer pushes a version
 tag, and an automated, tokenless, human-gated workflow publishes it. You never run `npm publish` by hand, except to
 create a new package name or as break-glass.
@@ -30,6 +32,9 @@ every family package it depends on or peers with. The workflow names its package
 
 ## Where this project stands
 
+- **The release audit currently blocks.** `node ./scripts/audit-release.mjs --level=high` reports high advisories that
+  reach published packages (sharp, svgo, and source-map-js through svgo). Update those dependencies in their own pull
+  request before tagging.
 - **Five packages are published; one workspace package is not.** `onadiet` (the CLI, in `packages/cli`),
   `@onadiet/core`, `@onadiet/image`, `@onadiet/pdf` and `@onadiet/svg` release together at one version.
   `@onadiet/testkit` (`packages/testkit`) is private test support and is never published or versioned.
@@ -66,6 +71,7 @@ and the tag goes on the commit that pull request makes on `main`.
 
 1. **Land every change on `main`** with the gate green, a [changeset](#the-version-bump) when it changes what a
    package ships, and its entry under `## [Unreleased]` in `CHANGELOG.md`.
+   The first tag waits for the dependency-update pull request: until the release audit passes, `verify` refuses.
 2. **On a `chore/release-<version>` branch, bump every version with one command:** `pnpm version:packages`. It runs
    `changeset version`, which moves every `packages/*/package.json` together and deletes the changesets it consumed,
    then refreshes the lockfile. Run `pnpm install` before running the gate on that branch: the new versions change
