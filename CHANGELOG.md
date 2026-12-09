@@ -10,7 +10,7 @@ frozen history up to 0.1.1; new entries go here.
 
 ### Added
 
-- **`@onadiet/pdf`:** scanned PDFs whose page images use an ICC-based RGB or gray colour space are now slimmed (CMYK is still left alone).
+- **`onadiet`, `@onadiet/pdf`:** scanned PDFs whose page images use an ICC-based RGB or gray colour space are now slimmed (CMYK is still left alone).
 
 ### Changed
 
@@ -24,7 +24,7 @@ frozen history up to 0.1.1; new entries go here.
   `svgAdapter.slim` returns an `UNKNOWN_PLAN` failure instead of throwing, and both adapters return `INVALID_SIZE` for an
   invalid byte target (the image adapter also for an invalid floor), where the image adapter used to say
   `UNSUPPORTED_INPUT` and the SVG adapter `TARGET_INFEASIBLE`.
-- **`onadiet`:** folder runs (`diet <dir>`, `diet plan <dir>`, `--to-each`, `--to-total`) exit 2 when a file or a folder cannot be read, staged or written; the JSON report gains `totals.failed` and a per-file `failed` flag, and `ok` is false when any file failed.
+- **`onadiet`, `@onadiet/core`:** folder runs (`diet <dir>`, `diet plan <dir>`, `--to-each`, `--to-total`) exit 2 when a file or a folder cannot be read, staged or written; the JSON report gains `totals.failed` and a per-file `failed` flag, and `ok` is false when any file failed.
 
 ### Fixed
 
