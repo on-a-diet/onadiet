@@ -47,3 +47,18 @@ test('guideSummary takes the H1 and the first sentence, skipping status lines an
   assert.deepEqual(r, { title: 'Title', summary: 'First link bold sentence.' })
   assert.throws(() => guideSummary('no heading'))
 })
+
+test('site pages are listed at their clean URLs', () => {
+  assert.ok(out.includes('(https://onadiet.pages.dev/)'))
+  assert.ok(out.includes('(https://onadiet.pages.dev/why)'))
+  assert.ok(out.includes('(https://onadiet.pages.dev/docs)'))
+  assert.ok(!/\.html\)/.test(out))
+})
+
+test('backticks are removed from every summary', () => {
+  assert.ok(!out.includes('`'))
+  assert.deepEqual(guideSummary('# T\n\nRun `diet` now.\n'), {
+    title: 'T',
+    summary: 'Run diet now.',
+  })
+})

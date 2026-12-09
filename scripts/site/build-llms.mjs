@@ -18,8 +18,10 @@ export const DEFAULT_ROOT = path.resolve(HERE, '../..')
 const BLOB = 'https://github.com/on-a-diet/onadiet/blob/main/docs/guide/'
 const NPM = 'https://www.npmjs.com/package/'
 
+// Backticks are dropped everywhere (guide summaries, package descriptions, the one-line summary).
 const plain = (s) =>
   s
+    .replace(/`/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\s+/g, ' ')
@@ -70,7 +72,7 @@ export function buildLlms({ repoRoot = DEFAULT_ROOT, siteDir = path.join(repoRoo
     .filter((p) => p.json.private !== true)
   const cli = packages.find((p) => p.json.name === 'onadiet')
   if (!cli) throw new Error('the onadiet CLI package was not found')
-  const summary = cli.json.description.replace(/`/g, '')
+  const summary = plain(cli.json.description)
   const repoUrl = cli.json.repository.url.replace(/^git\+/, '').replace(/\.git$/, '')
 
   const guides = sorted(
@@ -93,9 +95,7 @@ export function buildLlms({ repoRoot = DEFAULT_ROOT, siteDir = path.join(repoRoo
   }
   out.push('', '## Packages', '')
   for (const p of packages) {
-    out.push(
-      `- [${p.json.name}](${NPM}${p.json.name}): ${plain(p.json.description.replace(/`/g, ''))}`,
-    )
+    out.push(`- [${p.json.name}](${NPM}${p.json.name}): ${plain(p.json.description)}`)
   }
   out.push('', '## Site', '')
   for (const p of pages) out.push(`- [${p.title}](${p.canonical}): ${p.description}`)

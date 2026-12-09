@@ -3,6 +3,9 @@
 //
 // Usage: node scripts/site/check-site.mjs
 //
+// Scope: only the top-level site/*.html files are scanned (no subfolders). A page `x.html` must be
+// canonical at `${ORIGIN}/x` (the host redirects `/x.html` to `/x`); index.html at `${ORIGIN}/`.
+//
 // Known limits: HTML is scanned with the tag scanner in html.mjs (no DOM; see its header). It checks
 // that the banner file is a whole opaque PNG of the declared size, not that it looks right. The
 // sitemap is read with a regex for <loc>, <priority> and <lastmod>. _headers is matched by rule
@@ -11,11 +14,13 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL, URL } from 'node:url'
 import { buildLlms, DEFAULT_ROOT } from './build-llms.mjs'
-import { canonicals, jsonLdBlocks, metaValues, titles } from './html.mjs'
+import { canonicals, jsonLdBlocks, markupTypes, metaValues, titles } from './html.mjs'
 import { inspectPng } from './png.mjs'
 
 export const ORIGIN = 'https://onadiet.pages.dev'
 const MAX_PNG_BYTES = 5 * 1024 * 1024
+const REPO_URL = 'https://github.com/on-a-diet/onadiet'
+const NPM_URL = 'https://www.npmjs.com/package/onadiet'
 const ALLOWED_TYPES = new Set(['WebSite', 'Organization', 'BreadcrumbList', 'VideoObject'])
 const OG_KEYS = [
   'og:title',
@@ -137,7 +142,7 @@ function checkPage(page, html, siteDir, problems) {
   exactlyOne('meta description', metaValues(html, 'description'))
   const canonical = exactlyOne('canonical link', canonicals(html))
   if (canonical) {
-    const want = page === 'index.html' ? `${ORIGIN}/` : `${ORIGIN}/${page}`
+    const want = page === 'index.html' ? `${ORIGIN}/` : `${ORIGIN}/${page.replace(/\.html$/, '')}`
     if (canonical !== want) p(`canonical is ${canonical}, expected ${want}`)
   }
 
@@ -146,12 +151,16 @@ function checkPage(page, html, siteDir, problems) {
   if (v['twitter:card'] !== null && v['twitter:card'] !== 'summary_large_image') {
     p(`twitter:card is "${v['twitter:card']}", expected summary_large_image`)
   }
+  if (v['og:url'] && canonical && v['og:url'] !== canonical) {
+    p(`og:url is ${v['og:url']}, expected it to equal the canonical ${canonical}`)
+  }
   if (v['twitter:image'] && v['og:image'] && v['twitter:image'] !== v['og:image']) {
     p('twitter:image differs from og:image')
   }
   if (v['og:image']) checkImage(page, v, siteDir, problems)
 
-  // JSON-LD
+  // Structured data
+  const nodes = []
   for (const [i, raw] of jsonLdBlocks(html).entries()) {
     let data
     try {
@@ -160,11 +169,43 @@ function checkPage(page, html, siteDir, problems) {
       p(`JSON-LD block ${i + 1} is not valid JSON (${e.message})`)
       continue
     }
+    nodes.push(...ldNodes(data))
     for (const type of ldTypes(data)) {
       if (!ALLOWED_TYPES.has(type)) p(`JSON-LD uses disallowed type ${type}`)
     }
   }
+  for (const type of markupTypes(html)) {
+    if (!ALLOWED_TYPES.has(type)) p(`markup (microdata/RDFa) uses disallowed type ${type}`)
+  }
+  if (page === 'index.html') checkHomeEntities(nodes, p)
   return canonical
+}
+
+/** Every object in a JSON-LD value, top level, in arrays and in @graph (nested objects included). */
+function ldNodes(node) {
+  if (Array.isArray(node)) return node.flatMap(ldNodes)
+  if (node === null || typeof node !== 'object') return []
+  return [node, ...Object.values(node).flatMap(ldNodes)]
+}
+
+const hasType = (node, type) => [node['@type']].flat().map(String).includes(type)
+const nonEmpty = (x) => typeof x === 'string' && x.trim() !== ''
+
+function checkHomeEntities(nodes, p) {
+  const site = nodes.find((n) => hasType(n, 'WebSite'))
+  if (!site) p('JSON-LD: the home page has no WebSite')
+  else {
+    if (!nonEmpty(site.name)) p('JSON-LD WebSite has no name')
+    if (!nonEmpty(site.alternateName)) p('JSON-LD WebSite has no alternateName')
+  }
+  const org = nodes.find((n) => hasType(n, 'Organization'))
+  if (!org) return p('JSON-LD: the home page has no Organization')
+  if (!nonEmpty(org.name)) p('JSON-LD Organization has no name')
+  if (!nonEmpty(org.logo)) p('JSON-LD Organization has no logo')
+  const same = [org.sameAs].flat().filter(Boolean)
+  for (const url of [REPO_URL, NPM_URL]) {
+    if (!same.includes(url)) p(`JSON-LD Organization sameAs does not include ${url}`)
+  }
 }
 
 function ldTypes(node) {

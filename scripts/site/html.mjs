@@ -15,9 +15,10 @@ export function decodeEntities(s) {
   })
 }
 
-/** JSON-LD script bodies, in document order (raw text, not parsed). */
+/** JSON-LD script bodies, in document order (raw text, not parsed). Commented-out blocks are ignored. */
 export function jsonLdBlocks(html) {
   const out = []
+  html = html.replace(/<!--[\s\S]*?-->/g, '')
   const re =
     /<script\b[^>]*\btype\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script\s*>/gi
   for (const m of html.matchAll(re)) out.push(m[1])
@@ -30,7 +31,7 @@ function stripNonMarkup(html) {
 
 const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
 
-/** Every `<name ...>` tag as a lowercase-keyed attribute map. */
+/** Every `<name ...>` tag as a lowercase-keyed attribute map. `name` is a regex source. */
 export function tags(html, name) {
   const re = new RegExp(`<${name}\\b((?:[^>"']|"[^"]*"|'[^']*')*)>`, 'gi')
   const out = []
@@ -45,11 +46,31 @@ export function tags(html, name) {
   return out
 }
 
-/** Values of every <meta> whose `property` or `name` equals `key`. */
+/**
+ * Values of every <meta> for `key`. Open Graph keys (`og:*`) are read from `property=` only, which is
+ * the Open Graph form; any other key (description, twitter:*) from `property=` or `name=`.
+ */
 export function metaValues(html, key) {
+  const og = key.startsWith('og:')
   return tags(html, 'meta')
-    .filter((a) => a.property === key || a.name === key)
+    .filter((a) => a.property === key || (!og && a.name === key))
     .map((a) => a.content ?? '')
+}
+
+/**
+ * Schema.org type names declared in markup by microdata (`itemtype="https://schema.org/X"`) or RDFa
+ * (`typeof="X"` or `typeof="schema:X"`), in document order.
+ */
+export function markupTypes(html) {
+  const out = []
+  for (const a of tags(html, '[a-z][a-z0-9-]*')) {
+    for (const attr of ['itemtype', 'typeof']) {
+      for (const token of (a[attr] ?? '').split(/\s+/).filter(Boolean)) {
+        out.push(token.split(/[/#:]/).filter(Boolean).at(-1))
+      }
+    }
+  }
+  return out
 }
 
 export function titles(html) {

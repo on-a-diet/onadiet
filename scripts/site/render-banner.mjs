@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { stripAlpha } from './opaque.mjs'
+import { inspectPng } from './png.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '../..')
@@ -34,18 +35,31 @@ export function chromeArgs({ width, height, out, url }) {
   ]
 }
 
+/** Throw unless `png` is a whole, opaque PNG of exactly width x height. */
+export function assertBanner(png, { width, height }, label = 'banner') {
+  const r = inspectPng(png)
+  if (!r.ok) throw new Error(`${label}: output is not a whole PNG (${r.error})`)
+  if (r.hasAlpha) throw new Error(`${label}: output still has an alpha channel`)
+  if (r.width !== width || r.height !== height) {
+    throw new Error(`${label}: output is ${r.width}x${r.height}, expected ${width}x${height}`)
+  }
+}
+
 export async function renderAll({ chrome = process.env.CHROME_BIN || DEFAULT_CHROME } = {}) {
   const url = pathToFileURL(path.join(HERE, 'banner/banner.html')).href
   const tmp = mkdtempSync(path.join(tmpdir(), 'onadiet-banner-'))
   try {
     for (const t of TARGETS) {
       const raw = path.join(tmp, 'raw.png')
+      rmSync(raw, { force: true })
       const profile = path.join(tmp, 'profile')
       execFileSync(chrome, [`--user-data-dir=${profile}`, ...chromeArgs({ ...t, out: raw, url })], {
         stdio: 'ignore',
         timeout: 60_000,
       })
-      writeFileSync(path.join(ROOT, t.file), await stripAlpha(readFileSync(raw)))
+      const png = await stripAlpha(readFileSync(raw))
+      assertBanner(png, t, t.file)
+      writeFileSync(path.join(ROOT, t.file), png)
       console.log(`wrote ${t.file} (${t.width}x${t.height})`)
     }
   } finally {

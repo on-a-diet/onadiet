@@ -7,9 +7,19 @@ const require = createRequire(
   fileURLToPath(new URL('../../packages/image/package.json', import.meta.url)),
 )
 
+/** Load sharp from packages/image, with a clear message when dependencies are not installed. */
+export function loadSharp() {
+  try {
+    return require('sharp')
+  } catch (e) {
+    if (e?.code !== 'MODULE_NOT_FOUND') throw e
+    throw new Error('sharp not found — run pnpm install', { cause: e })
+  }
+}
+
 /** Re-encode a PNG buffer as 8-bit RGB with no alpha channel (flattened onto `background`). */
 export async function stripAlpha(png, background = '#131109') {
-  const sharp = require('sharp')
+  const sharp = loadSharp()
   return sharp(png)
     .flatten({ background })
     .removeAlpha()
