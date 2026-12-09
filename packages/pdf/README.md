@@ -126,11 +126,17 @@ deliberately not exported: they would leak pdf-lib types onto consumers.
       v  (under-target or slimmed-plan-only)
  6. APPLY       re-encode each chosen image, replace its stream in place
       |         (Width/Height/Length/BitsPerComponent/Filter=DCTDecode/ColorSpace set,
-      |          SMask/DecodeParms/Decode dropped), then doc.save(updateFieldAppearances: false)
+      |          SMask/DecodeParms/Decode dropped)
+      |         nothing applied, no eligible image  -> kept original
+      |                                   ("no images it can safely re-encode")
+      |         nothing applied, eligible images    -> kept original
+      |                                   ("couldn't make the existing images smaller
+      |                                    within the plan's settings")
+      |         (this check runs before saving)
       v
- 7. VERIFY      output >= input bytes            -> kept original ("result was not smaller")
+ 7. VERIFY      doc.save(updateFieldAppearances: false), then two checks:
+      |         output >= input bytes            -> kept original ("result was not smaller")
       |         over targetBytes                  -> TARGET_INFEASIBLE
-      |         nothing was applied               -> kept original ("nothing to slim")
       v
    { outcome: { ok: true, keptOriginal: false, ... }, output: Uint8Array }
 ```
@@ -139,12 +145,13 @@ Notes on the steps:
 
 - **The search is the core's, not this package's.** The ladder and floor come from the plan (see the plan
   table in the [PDF guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/pdf.md)). `cleanse` has an
-  empty quality ladder and a floor of 1, so on a PDF it never re-encodes anything and reports
-  `kept original (nothing to slim)`.
+  empty quality ladder and a floor of 1, so on a PDF it never re-encodes anything and reports one of the two
+  "nothing applied" kept-original reasons: `kept original (no images it can safely re-encode)` when no image
+  is eligible, otherwise `kept original (couldn't make the existing images smaller within the plan's settings)`.
 - **`fast: true`** evaluates only each image's gentlest ladder point (one encode and SSIM per image) and
   verifies the floor, instead of walking the whole ladder. It is ignored when `targetBytes` is set.
-- **`signal`** (an `AbortSignal`) is checked before loading work, between image decodes, between ladder
-  evaluations and between applied images. An abort becomes an `ABORTED` result and nothing is produced.
+- **`signal`** (an `AbortSignal`) is checked after the file is parsed, before each image is decoded, between
+  ladder evaluations and between applied images. An abort becomes an `ABORTED` result and nothing is produced.
 - **Cost order matters:** every eligible image is decoded before the already-under-target check, so even a
   no-op `slim` on a large deck pays for the decodes.
 - **Pixel cap:** decoding refuses images whose decoded size would exceed 100 megapixels, so a small file that
@@ -157,14 +164,15 @@ Notes on the steps:
 An image is slimmed only when re-encoding it provably cannot change what the page shows other than through the
 measured quality loss. The rule lives in `isSimplySlimmable` in `src/pdf-images.ts`:
 
-| An image is slimmable when ALL of these hold                       | Why                                                                                       |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| it is an image XObject stream (`/Subtype /Image`)                  | the only place a page's pictures live in this model                                       |
-| its `/Filter` is the single name `DCTDecode` (a plain JPEG)        | chained filters and other codecs are not round-tripped                                    |
-| its `/ColorSpace` is exactly `DeviceRGB` or `DeviceGray`           | ICC, Indexed, CMYK, Separation would shift colours when re-saved as plain device RGB/gray |
-| it has no `/SMask` (soft mask), no `/Mask`, and no `/Decode` remap | re-encoding would lose transparency or invert colours                                     |
-| it decodes to 1 or 3 channels                                      | anything else is skipped after decode                                                     |
-| it decodes at all                                                  | an unreadable (corrupt) image is skipped, not an error                                    |
+| An image is slimmable when ALL of these hold                                                   | Why                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| it is an image XObject stream (`/Subtype /Image`)                                              | the only place a page's pictures live in this model                                                                                  |
+| its `/Filter` is the name `DCTDecode` or the one-element array `[ /DCTDecode ]` (a plain JPEG) | chained filters and other codecs are not round-tripped; many producers write the array form                                          |
+| it has no decode parameters: `/DecodeParms` is absent, `null`, or `[ null ]`                   | a real parameters dictionary (for example `ColorTransform`) changes how a viewer decodes the JPEG, and the codec would not honour it |
+| its `/ColorSpace` is exactly `DeviceRGB` or `DeviceGray`                                       | ICC, Indexed, CMYK, Separation would shift colours when re-saved as plain device RGB/gray                                            |
+| it has no `/SMask` (soft mask), no `/Mask`, and no `/Decode` remap                             | re-encoding would lose transparency or invert colours                                                                                |
+| it decodes to 1 or 3 channels                                                                  | anything else is skipped after decode                                                                                                |
+| it decodes at all                                                                              | an unreadable (corrupt) image is skipped, not an error                                                                               |
 
 Everything else is left **byte for byte**, including: Flate-compressed (lossless) images, ICC-based, Indexed
 and CMYK images, images with soft masks or colour-key masks, inline images (`BI`/`ID`/`EI` in a content
@@ -176,7 +184,8 @@ What this means in practice:
 
 - A scan or photo deck whose pictures are plain JPEGs shrinks a lot.
 - A text-only or vector-only PDF has nothing to slim. With a plan only, you get
-  `kept original (nothing to slim)`; with a byte target below its size you get `TARGET_INFEASIBLE`.
+  `kept original (no images it can safely re-encode)`; with a byte target below its size you get
+  `TARGET_INFEASIBLE`.
 - A mixed file (some Flate or masked images) shrinks by the slimmable fraction only, and the rest still counts
   toward the size the target must reach.
 - The floor, not the target, is usually what stops a hard request. The receipt says which one.
@@ -225,8 +234,8 @@ Illustrative result shape (the numbers here are made up; `weigh` reports the rea
 }
 ```
 
-`weigh` rejects (throws an `OnadietError`) for a non-PDF (`UNSUPPORTED_INPUT`) and an encrypted PDF
-(`ENCRYPTED_PDF`). Unlike `slim`, it does not return a result object.
+`weigh` rejects (throws an `OnadietError`) for a non-PDF (`UNSUPPORTED_INPUT`), for a PDF that pdf-lib cannot
+parse (`UNSUPPORTED_INPUT`, `Could not parse PDF: ...`), and for an encrypted PDF (`ENCRYPTED_PDF`). Unlike `slim`, it does not return a result object.
 
 ### Slim to a byte target
 
@@ -296,11 +305,12 @@ reads `slimmed <file>: <in> → <out> (<N>% off, <method>) → <path>`. CLI exit
 
 ### Kept-original successes (`ok: true`, `keptOriginal: true`)
 
-| `method` text                            | When                                                                                               |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `kept original (already under target)`   | the whole file is already at or under `targetBytes`                                                |
-| `kept original (nothing to slim)`        | no image was changed: no eligible images, nothing beat the original within the floor, or `cleanse` |
-| `kept original (result was not smaller)` | the rebuilt file came out the same size or bigger, so it is discarded                              |
+| `method` text                                                                          | When                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kept original (already under target)`                                                 | the whole file is already at or under `targetBytes`                                                                                                                    |
+| `kept original (no images it can safely re-encode)`                                    | no image in the file is eligible and decodable (see the eligibility table), so nothing could be re-encoded                                                             |
+| `kept original (couldn't make the existing images smaller within the plan's settings)` | eligible images exist, but no candidate was both smaller than the original and above the floor; this is also what `cleanse` reports on a file that has eligible images |
+| `kept original (result was not smaller)`                                               | the rebuilt file came out the same size or bigger, so it is discarded                                                                                                  |
 
 ### Failures (`ok: false`)
 
@@ -326,14 +336,14 @@ counts as signed. When unsure it refuses.
 
 ## What watches it
 
-| Check                                                 | Where                                                 | What it asserts                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FormatAdapter` conformance (from `@onadiet/testkit`) | `tests/adapter.test.ts`                               | kind is set; detect accepts a PDF and rejects other bytes; `weigh` causes sum to the total; `weigh` of junk throws `OnadietError`; `slim` never grows the file; `slim` of junk returns `ok: false`                                                                                                                                                                     |
-| `ImageCodec` and `QualityMetric` conformance          | `tests/image-codec.test.ts`                           | the JPEG codec and `ssimMetric` pass the shared seam spec                                                                                                                                                                                                                                                                                                              |
-| Adapter unit tests                                    | `tests/adapter.test.ts`, `tests/slim.test.ts`         | `detect` after leading junk; error mapping (non-PDF, encrypted, parse failure); byte target hit; plan-only slimming; floor really binds; grayscale stays grayscale; multi-image; signed refused / `allowSigned`; encrypted refused; infeasible target; already-under; text-only kept; soft-masked image skipped; abort; invalid floor and unknown plan map to failures |
-| Image enumeration, signature and lever tests          | `tests/pdf-images.test.ts`, `tests/levers.test.ts`    | eligibility rules, signature detection, one lever per slimmable image, evaluation memoization                                                                                                                                                                                                                                                                          |
-| Replace-in-place probe                                | `tests/integration/image-replace.probe.test.ts`       | extract, re-encode and re-embed on a real PDF is smaller and still valid                                                                                                                                                                                                                                                                                               |
-| Golden corpus                                         | `tests/integration/golden-corpus.integration.test.ts` | on a real 60-page, 224-image public deck: smaller and structurally intact; honest floor-naming refusal; a more aggressive plan reaches a target the default cannot; plan floors bind monotonically; non-slimmable images left byte for byte; `cleanse` keeps the original; input never mutated                                                                         |
+| Check                                                 | Where                                                 | What it asserts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FormatAdapter` conformance (from `@onadiet/testkit`) | `tests/adapter.test.ts`                               | kind is set; detect accepts a PDF and rejects other bytes; `weigh` causes sum to the total; `weigh` of junk throws `OnadietError`; `slim` never grows the file; `slim` of junk returns `ok: false`                                                                                                                                                                                                                                                                                                                                                                            |
+| `ImageCodec` and `QualityMetric` conformance          | `tests/image-codec.test.ts`                           | the JPEG codec and `ssimMetric` pass the shared seam spec                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Adapter unit tests                                    | `tests/adapter.test.ts`, `tests/slim.test.ts`         | `detect` after leading junk; error mapping (non-PDF, encrypted, parse failure); byte target hit; plan-only slimming; floor really binds; grayscale stays grayscale; multi-image; signed refused / `allowSigned`; encrypted refused; infeasible target; already-under; text-only kept; soft-masked image skipped; abort; invalid floor and unknown plan map to failures                                                                                                                                                                                                        |
+| Image enumeration, signature and lever tests          | `tests/pdf-images.test.ts`, `tests/levers.test.ts`    | enumeration finds an image with its dimensions and byte size; a plain `DCTDecode` image is slimmable and a soft-masked one is not; the array filter form `[ /DCTDecode ]` is accepted; a filter chain and real decode parameters (plain or array form) are rejected; a signed PDF is detected by `SigFlags` and a plain one is not; one lever per slimmable image, soft-masked images skipped, evaluations memoized. Signature detection through `/Sig` fields, `/Kids` and `/Perms`, the `/Mask` and `/Decode` variants, and the decode-failure path have no dedicated test. |
+| Replace-in-place probe                                | `tests/integration/image-replace.probe.test.ts`       | on a generated one-image PDF, replacing the image stream by hand (sharp and pdf-lib, not through `slim`) gives a smaller, re-parseable PDF with the same page count                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Golden corpus                                         | `tests/integration/golden-corpus.integration.test.ts` | on a real 60-page, 224-image public deck: smaller and structurally intact; honest floor-naming refusal; a more aggressive plan reaches a target the default cannot; plan floors bind monotonically; non-slimmable images left byte for byte; `cleanse` keeps the original; input never mutated                                                                                                                                                                                                                                                                                |
 
 The corpus and its provenance rules are described in the
 [corpus README](https://github.com/on-a-diet/onadiet/blob/main/packages/pdf/tests/integration/corpus/README.md).

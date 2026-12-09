@@ -46,7 +46,8 @@ The safety rules are enforced inside `slim`:
   (`output: null`);
 - transparency is never silently dropped: `auto` never picks JPEG for an image with alpha, and an explicit JPEG
   request on an alpha image flattens onto white and says so in the receipt;
-- animated or multi-frame images are refused rather than reduced to one frame;
+- multi-frame images that sharp reports as more than one page (for example animated WebP) are refused with
+  `UNSUPPORTED_INPUT` rather than reduced to one frame;
 - `slim` always resolves with a typed result and does not throw for a bad input, bad request or cancellation.
 
 The pixel work is done by [sharp](https://sharp.pixelplumbing.com/)/libvips (permissive, with mozjpeg for
@@ -97,7 +98,7 @@ Node 22 or newer. The package ships both ESM and CommonJS builds.
 | `MultiCodec`, `ImageFormatLever` | the types for the two above                                                                    |
 | `IMAGE_ADAPTER_KIND`             | the constant `'image'`                                                                         |
 
-The last five are advanced building blocks; embedding the adapter normally needs only `imageAdapter`,
+The rows from `sharpImageCodec` down are advanced building blocks; embedding the adapter normally needs only `imageAdapter`,
 `sniffImageFormat` and `extensionFor`.
 
 ## How `slim` works
@@ -107,10 +108,11 @@ The last five are advanced building blocks; embedding the adapter normally needs
       |
       v
  1. SNIFF       magic bytes -> jpeg | png | webp | avif, else UNSUPPORTED_INPUT
-      |         sharp metadata: more than one frame -> UNSUPPORTED_INPUT (animated)
+      |         sharp metadata: more than one page -> UNSUPPORTED_INPUT (multi-frame)
       v
  2. PLAN        resolvePlan(plan) -> ladder (quality x scale) and SSIM floor
       |         (request.floor overrides the plan's floor)
+      |         bad floor or non-positive target -> INVALID_SIZE (not for cleanse, see step 3)
       v
  3. SHORT CUTS  targetBytes set and input already <= target -> kept original
       |         plan is cleanse                            -> kept original (or
@@ -135,7 +137,7 @@ The last five are advanced building blocks; embedding the adapter normally needs
       |         output >= input bytes   -> kept original ("result was not smaller")
       |         output > targetBytes    -> TARGET_INFEASIBLE
       v
-   { outcome: { ok: true, keptOriginal: false, method: "webp q62 @70% (from jpeg)", ... }, output }
+   { outcome: { ok: true, keptOriginal: false, method: "webp q75 @70% (from jpeg)", ... }, output }
 ```
 
 Notes:
@@ -165,17 +167,17 @@ Notes:
 
 ## What can and cannot be slimmed
 
-| Case                                         | Result                                                                                        |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| JPEG, PNG, WebP or AVIF, single frame        | slimmed under any lossy plan (`lowcarb`, `balanced`, `keto`, `crash`)                         |
-| Photographic content                         | quality and scale reduction bind; the floor is what usually limits savings                    |
-| Flat graphics, screenshots, line art         | very large savings, mostly from the format switch to WebP or AVIF                             |
-| Image with transparency                      | stays transparent (WebP, AVIF or PNG); never converted to JPEG by `auto`                      |
-| Plan `cleanse`                               | makes no change today: there is no lossless re-optimization step, so it reports kept original |
-| Already optimal                              | kept original; the adapter never writes a bigger file                                         |
-| Animated or multi-frame image                | refused with `UNSUPPORTED_INPUT`                                                              |
-| Any other format (HEIC, TIFF, GIF, BMP, ...) | `detect` is false; `slim` returns `UNSUPPORTED_INPUT`                                         |
-| Metadata (EXIF and similar)                  | not carried over: the output is built from decoded pixels                                     |
+| Case                                                                              | Result                                                                                        |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| JPEG, PNG, WebP or AVIF, single frame                                             | slimmed under any lossy plan (`lowcarb`, `balanced`, `keto`, `crash`)                         |
+| Photographic content                                                              | quality and scale reduction bind; the floor is what usually limits savings                    |
+| Flat graphics, screenshots, line art                                              | very large savings, mostly from the format switch to WebP or AVIF                             |
+| Image with transparency                                                           | stays transparent (WebP, AVIF or PNG); never converted to JPEG by `auto`                      |
+| Plan `cleanse`                                                                    | makes no change today: there is no lossless re-optimization step, so it reports kept original |
+| Already optimal                                                                   | kept original; the adapter never writes a bigger file                                         |
+| Multi-frame image sharp reports as more than one page (for example animated WebP) | refused with `UNSUPPORTED_INPUT`                                                              |
+| Any other format (HEIC, TIFF, GIF, BMP, ...)                                      | `detect` is false; `slim` returns `UNSUPPORTED_INPUT`                                         |
+| Metadata (EXIF and similar)                                                       | not carried over: the output is built from decoded pixels                                     |
 
 `weigh` classifies content with a cheap deterministic entropy read of a 256-pixel downsample: an entropy of at
 least 4.5 reads as `photo-like`, below that `flat/graphic`. It is a description for the receipt, not a switch
@@ -274,7 +276,7 @@ Illustrative success shape (invented numbers):
   "inputBytes": 431000,
   "outputBytes": 187400,
   "plan": "balanced",
-  "method": "webp q62 @70% (from jpeg)",
+  "method": "webp q75 @70% (from jpeg)",
   "keptOriginal": false
 }
 ```
@@ -308,28 +310,28 @@ a kept original as `<file>: <method> — nothing smaller to write.`; a success r
 
 ### Kept-original successes (`ok: true`, `keptOriginal: true`)
 
-| `method` text                                                     | When                                                                     |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `kept original (already under target)`                            | `targetBytes` is set and the input is already at or under it             |
-| `kept original (cleanse is lossless — no re-optimization in ...)` | plan `cleanse` without a target: no lossless step exists yet             |
-| `kept original (nothing beat the original within the floor)`      | plan-only search found no floor-holding candidate smaller than the input |
-| `kept original (result was not smaller)`                          | the winning candidate was the same size or bigger                        |
+| `method` text                                                                      | When                                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `kept original (already under target)`                                             | `targetBytes` is set and the input is already at or under it             |
+| `kept original (cleanse is lossless — no lossless re-optimization for images yet)` | plan `cleanse` without a target: no lossless step exists yet             |
+| `kept original (nothing beat the original within the floor)`                       | plan-only search found no floor-holding candidate smaller than the input |
+| `kept original (result was not smaller)`                                           | the winning candidate was the same size or bigger                        |
 
 ### Failures (`ok: false`)
 
-| `reason`            | Receipt text (`detail`)                                                                                                                         | When                                                                                                                                                                                      |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UNSUPPORTED_INPUT` | `Not a supported image (expected JPEG, PNG, WebP, or AVIF).`                                                                                    | magic bytes match none of the four formats                                                                                                                                                |
-| `UNSUPPORTED_INPUT` | `Animated/multi-frame images are not supported in ...` (ends with a release label)                                                              | sharp reports more than one frame                                                                                                                                                         |
-| `UNSUPPORTED_INPUT` | `No candidate output format could encode this image.`                                                                                           | every candidate format failed to encode (a lone failing format is dropped, not fatal)                                                                                                     |
-| `UNSUPPORTED_INPUT` | `Could not decode image: <message>` or `Could not slim image: <message>`                                                                        | undecodable bytes (including over the 100-megapixel cap) or an unexpected failure                                                                                                         |
-| `TARGET_INFEASIBLE` | `Smallest without dropping below the <plan> quality floor is ~<N> bytes. Try a more aggressive plan (keto/crash), a lower floor (--force), ...` | the floor, not the ladder, blocked the target. The tail suggests `or a higher target.`, or `a different --format (or --format auto), or a higher target.` when a single format was forced |
-| `TARGET_INFEASIBLE` | `Can't reach the target even at this plan's most aggressive settings (smallest ~<N> bytes).`                                                    | even with the floor removed no candidate reaches the target                                                                                                                               |
-| `TARGET_INFEASIBLE` | `Best result <N> bytes is still over the <T>-byte target.`                                                                                      | final guard on the chosen bytes                                                                                                                                                           |
-| `TARGET_INFEASIBLE` | `cleanse is lossless and makes no changes in ..., so it can't reach a byte target ...`                                                          | plan `cleanse` with a `targetBytes` the input does not already meet                                                                                                                       |
-| `UNKNOWN_PLAN`      | `Unknown diet plan: "<name>". Try: cleanse, balanced, lowcarb, keto, crash.`                                                                    | unrecognised plan name                                                                                                                                                                    |
-| `INVALID_SIZE`      | `floor must be between 0 and 1, got <x>` or `targetBytes must be a positive number, got <x>`                                                    | out-of-range `floor` or non-positive `targetBytes`                                                                                                                                        |
-| `ABORTED`           | `The slim was aborted (cancellation or timeout).`                                                                                               | the `signal` aborted; nothing produced                                                                                                                                                    |
+| `reason`            | Receipt text (`detail`)                                                                                                                                             | When                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNSUPPORTED_INPUT` | `Not a supported image (expected JPEG, PNG, WebP, or AVIF).`                                                                                                        | magic bytes match none of the four formats                                                                                                                                                                            |
+| `UNSUPPORTED_INPUT` | `Animated/multi-frame images are not supported.`                                                                                                                    | sharp reports more than one frame                                                                                                                                                                                     |
+| `UNSUPPORTED_INPUT` | `No candidate output format could encode this image.`                                                                                                               | every candidate format failed to encode (a lone failing format is dropped, not fatal)                                                                                                                                 |
+| `UNSUPPORTED_INPUT` | `Could not decode image: <message>` or `Could not slim image: <message>`                                                                                            | undecodable bytes (including over the 100-megapixel cap) or an unexpected failure                                                                                                                                     |
+| `TARGET_INFEASIBLE` | `Smallest without dropping below the <plan> quality floor is ~<N> bytes. Try a more aggressive plan (keto/crash), a lower floor (--force), ...`                     | the floor, not the ladder, blocked the target. The tail suggests `or a higher target.`, or `a different --format (or --format auto), or a higher target.` when a single format was forced                             |
+| `TARGET_INFEASIBLE` | `Can't reach the target even at this plan's most aggressive settings (smallest ~<N> bytes).`                                                                        | even with the floor removed no candidate reaches the target                                                                                                                                                           |
+| `TARGET_INFEASIBLE` | `Best result <N> bytes is still over the <T>-byte target.`                                                                                                          | final guard on the chosen bytes                                                                                                                                                                                       |
+| `TARGET_INFEASIBLE` | `cleanse is lossless and makes no changes to images yet, so it can’t reach a byte target (lossless re-optimization is deferred). Try --plan balanced/lowcarb/keto.` | plan `cleanse` with a `targetBytes` the input does not already meet                                                                                                                                                   |
+| `UNKNOWN_PLAN`      | `Unknown diet plan: "<name>". Try: cleanse, balanced, lowcarb, keto, crash.`                                                                                        | unrecognised plan name                                                                                                                                                                                                |
+| `INVALID_SIZE`      | `floor must be between 0 and 1, got <x>` or `targetBytes must be a positive number, got <x>`                                                                        | out-of-range `floor` or non-positive `targetBytes`; with plan `cleanse` a target is refused as the `TARGET_INFEASIBLE` above before any search, and an out-of-range floor is not checked (cleanse keeps the original) |
+| `ABORTED`           | `The slim was aborted (cancellation or timeout).`                                                                                                                   | the `signal` aborted; nothing produced                                                                                                                                                                                |
 
 This adapter never produces `SIGNED_PDF` or `ENCRYPTED_PDF` (PDF-only) or `NOT_IMPLEMENTED` (declared, unused).
 
@@ -378,10 +380,13 @@ Measured on the corpus files by the integration test (indicative: exact bytes mo
 the test asserts invariants and margins rather than exact sizes). Floor-limited minimum per plan; SSIM is the
 up-direction figure, where downscaled candidates are resampled back to the original geometry.
 
-| Image (original)               | mode | `lowcarb` (floor 0.96) | `balanced` (0.90)  | `keto` (0.80)       |
-| ------------------------------ | ---- | ---------------------- | ------------------ | ------------------- |
-| photograph (421 KB JPEG)       | keep | 319 KB, SSIM 0.982     | 189 KB, 0.944      | 49 KB, 0.814 (webp) |
-| flat illustration (1.0 MB PNG) | auto | 25 KB, 0.986 (webp)    | 8 KB, 0.982 (avif) | 4 KB, 0.975 (avif)  |
+| Image (original)               | mode | `lowcarb` (floor 0.96) | `balanced` (0.90)  | `keto` (0.80)         |
+| ------------------------------ | ---- | ---------------------- | ------------------ | --------------------- |
+| photograph (421 KB JPEG)       | keep | 319 KB, SSIM 0.982     | 189 KB, 0.944      | 49 KB, 0.814 (webp) † |
+| flat illustration (1.0 MB PNG) | auto | 25 KB, 0.986 (webp)    | 8 KB, 0.982 (avif) | 4 KB, 0.975 (avif)    |
+
+† `keto` and `crash` switch format implicitly, so the photograph's `keto` cell is WebP even in `keep` mode; the
+mode column governs only the `lowcarb` and `balanced` cells.
 
 On the photograph the floors bind and both bytes and quality fall monotonically across plans. On flat graphics
 the format switch dominates and savings run to 95 to 99 percent at SSIM around 0.98. The full table and caveats

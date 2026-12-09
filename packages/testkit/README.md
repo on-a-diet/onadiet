@@ -86,7 +86,7 @@ For any `ImageCodec`. `sampleEncoded` is an async function returning real encode
 | decodes to a coherent raster          | width and height positive, channels at least 1, `pixels.length === width * height * channels` |
 | round-trips dimensions at scale 1     | encode at quality 80, scale 1, then decode: same width and height as the source               |
 | produces fewer bytes at lower quality | quality 30 encodes to fewer bytes than quality 90 (so the sample must be compressible)        |
-| downscales when scale below 1         | encode at scale 0.5 then decode: narrower than the source                                     |
+| downscales when scale < 1             | encode at scale 0.5 then decode: narrower than the source                                     |
 
 The suite always passes `recodeToJpeg: false` and no `format`, so it exercises each codec's default output.
 
@@ -95,14 +95,16 @@ The suite always passes `recodeToJpeg: false` and no `format`, so it exercises e
 For any `FormatAdapter`. `makeValid` is an async function returning a valid, reasonably compressible input in
 the adapter's format; `invalid` is bytes the adapter must reject.
 
-| Test                                                      | What it asserts                                                                                                                                  |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| has a kind                                                | `adapter.kind` is a non-empty string                                                                                                             |
-| detects its own format and rejects others                 | `detect(valid)` is true, `detect(invalid)` is false                                                                                              |
-| weighs into causes that sum to the total                  | `weigh(valid).bytes` equals the input length; the cause bytes sum to it; none is negative; at least one cause                                    |
-| rejects weighing an unsupported input with a typed error  | `weigh(invalid)` rejects with an `OnadietError` (the "typed errors, never raw throws" rule)                                                      |
-| slims a valid input without growing the file              | `slim(valid, { plan: 'balanced' })` returns a result whose `outcome.ok` is a boolean, and if `output` is non-null it is no larger than the input |
-| returns an honest failure when slimming unsupported input | `slim(invalid, { plan: 'balanced' })` has `ok: false` and `output: null`, and does not throw                                                     |
+| Test                                                                                 | What it asserts                                                                                                                                  |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| has a kind                                                                           | `adapter.kind` is a non-empty string                                                                                                             |
+| detects its own format and rejects others                                            | `detect(valid)` is true, `detect(invalid)` is false                                                                                              |
+| weighs a valid input into causes that sum to the total                               | `weigh(valid).bytes` equals the input length; the cause bytes sum to it; none is negative; at least one cause                                    |
+| rejects weighing an unsupported input with a typed OnadietError                      | `weigh(invalid)` rejects with an `OnadietError` (the "typed errors, never raw throws" rule)                                                      |
+| slims a valid input to a SlimResult that never grows the file                        | `slim(valid, { plan: 'balanced' })` returns a result whose `outcome.ok` is a boolean, and if `output` is non-null it is no larger than the input |
+| returns an honest failure (not a throw) when slimming an unsupported input           | `slim(invalid, { plan: 'balanced' })` has `ok: false` and `output: null`, and does not throw                                                     |
+| returns an UNKNOWN_PLAN failure (not a throw) for a plan it does not know            | `slim(valid, { plan: 'not-a-plan' })` has `ok: false`, `reason: 'UNKNOWN_PLAN'` and `output: null`, and does not throw                           |
+| returns an INVALID_SIZE failure (not a throw) for a byte target that is not positive | `slim(valid, { plan: 'balanced', targetBytes: 0 })` has `ok: false`, `reason: 'INVALID_SIZE'` and `output: null`, and does not throw             |
 
 The suite is intentionally generic: it does not demand that a particular input shrinks, only that the contract
 holds. Format-specific behavior (signed PDFs, alpha, UTF-8, floors) belongs in the adapter's own tests.
@@ -168,7 +170,7 @@ committed baseline file; they never fail on an absolute threshold.
 
 | Export                               | What it does                                                                                                                                              |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `measure(fn)`                        | runs `fn` once and returns `{ ms, peakRssBytes }`; peak RSS is sampled every 15 ms during the call                                                        |
+| `measure(fn)`                        | runs the async `fn` (`() => Promise<unknown>`) once and returns `{ ms, peakRssBytes }`; peak RSS is sampled every 15 ms during the call                   |
 | `mib(bytes)`                         | bytes to MiB, rounded to one decimal                                                                                                                      |
 | `reportPerf(title, rows, baseline?)` | prints an aligned table of `{ label, ms, note? }` rows to the console, with a signed percent delta against a `label to ms` baseline map when one is given |
 | `PerfSample`, `PerfRow`              | the types for the above                                                                                                                                   |

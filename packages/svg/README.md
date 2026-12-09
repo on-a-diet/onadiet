@@ -42,7 +42,8 @@ The safety rules are enforced inside `slim`:
 - the adapter never returns a file as big as or bigger than the input;
 - a file svgo cannot shrink, or that is already under the target, is kept (`output: null`);
 - a file that is not valid UTF-8 is refused rather than silently corrupted;
-- `slim` resolves with a typed result for a non-SVG, unparseable or non-UTF-8 input and for cancellation.
+- `slim` resolves with a typed result for a non-SVG, unparseable or non-UTF-8 input, for an unknown plan or a
+  bad byte target, and for cancellation; it never throws.
 
 It is a size tool, not a sanitizer: `<script>` elements and event-handler attributes are preserved (a unit test
 locks this). Do not treat the output as safe to embed because it went through onadiet.
@@ -255,7 +256,7 @@ Request fields this adapter reads: `plan`, `targetBytes`, `signal`. Everything e
 `output` is `null` and nothing should be written. The CLI prints a failure as `<file>: <REASON> — <detail>` and
 a kept original as `<file>: <method> — nothing smaller to write.`; a success reads
 `slimmed <file>: <in> → <out> (<N>% off, <method>) → <path>`. CLI exit codes: `TARGET_INFEASIBLE` is 1,
-`UNKNOWN_PLAN` is 3, everything else is 2.
+`UNKNOWN_PLAN` and `INVALID_SIZE` are 3, everything else is 2.
 
 ### Kept-original successes (`ok: true`, `keptOriginal: true`)
 
@@ -266,29 +267,25 @@ a kept original as `<file>: <method> — nothing smaller to write.`; a success r
 
 ### Failures (`ok: false`)
 
-| `reason`            | Receipt text (`detail`)                                                                                                                    | When                                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| `UNSUPPORTED_INPUT` | `Not an SVG (expected an <svg> root element).`                                                                                             | the sniff finds no `<svg>` root                    |
-| `UNSUPPORTED_INPUT` | `SVG is not valid UTF-8 (a legacy/declared non-UTF-8 encoding). Re-save it as UTF-8 and try again.`                                        | strict UTF-8 decode fails                          |
-| `UNSUPPORTED_INPUT` | `Could not parse SVG: <svgo message>` or `Could not optimize SVG: <message>`                                                               | svgo cannot parse the markup, or any other failure |
-| `TARGET_INFEASIBLE` | `<plan> optimizes this SVG to ~<N> bytes, over the <T>-byte target. Try a more aggressive plan (keto/crash) — SVG can only shrink so far.` | the plan's output is over `targetBytes`            |
-| `ABORTED`           | `The slim was aborted (cancellation or timeout).`                                                                                          | the `signal` aborted before the optimize pass      |
+| `reason`            | Receipt text (`detail`)                                                                                                                    | When                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `UNSUPPORTED_INPUT` | `Not an SVG (expected an <svg> root element).`                                                                                             | the sniff finds no `<svg>` root                               |
+| `UNSUPPORTED_INPUT` | `SVG is not valid UTF-8 (a legacy/declared non-UTF-8 encoding). Re-save it as UTF-8 and try again.`                                        | strict UTF-8 decode fails                                     |
+| `UNSUPPORTED_INPUT` | `Could not parse SVG: <svgo message>` or `Could not optimize SVG: <message>`                                                               | svgo cannot parse the markup, or any other failure            |
+| `UNKNOWN_PLAN`      | `Unknown diet plan: "<name>". Try: cleanse, balanced, lowcarb, keto, crash.`                                                               | the plan name is not recognised (checked after the SVG sniff) |
+| `INVALID_SIZE`      | `targetBytes must be a positive number, got <x>`                                                                                           | `targetBytes` is zero, negative or not finite                 |
+| `TARGET_INFEASIBLE` | `<plan> optimizes this SVG to ~<N> bytes, over the <T>-byte target. Try a more aggressive plan (keto/crash) — SVG can only shrink so far.` | the plan's output is over `targetBytes`                       |
+| `ABORTED`           | `The slim was aborted (cancellation or timeout).`                                                                                          | the `signal` aborted before the optimize pass                 |
 
 `weigh` throws `UNSUPPORTED_INPUT` (`Not an SVG (expected an <svg> root element).`) for non-SVG input.
 
-Known gap: an unrecognised plan name makes `slim` **throw** an `OnadietError` with code `UNKNOWN_PLAN` instead of
-returning a failure result, because the plan is resolved before the adapter's try block (the PDF and image
-adapters return a failure result for the same mistake). The CLI validates plans before calling the adapter, so
-this only affects direct library callers: validate the plan with `resolvePlan` from `@onadiet/core`, or wrap the
-call in a try/catch.
-
-This adapter never produces `SIGNED_PDF`, `ENCRYPTED_PDF`, `INVALID_SIZE` or `NOT_IMPLEMENTED`.
+This adapter never produces `SIGNED_PDF`, `ENCRYPTED_PDF` or `NOT_IMPLEMENTED`.
 
 ## What watches it
 
 | Check                                                 | Where                                              | What it asserts                                                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FormatAdapter` conformance (from `@onadiet/testkit`) | `tests/adapter.test.ts`                            | kind is set; detect accepts an SVG and rejects other bytes; `weigh` causes sum to the total; `weigh` of junk throws `OnadietError`; `slim` never grows the file; `slim` of junk returns `ok: false`                                                                                                                                                                              |
+| `FormatAdapter` conformance (from `@onadiet/testkit`) | `tests/adapter.test.ts`                            | kind is set; detect accepts an SVG and rejects other bytes; `weigh` causes sum to the total; `weigh` of junk throws `OnadietError`; `slim` never grows the file; `slim` of junk returns `ok: false`; an unknown plan returns `UNKNOWN_PLAN` and a non-positive target returns `INVALID_SIZE` (failures, not throws)                                                              |
 | Adapter unit tests                                    | `tests/adapter.test.ts`                            | detection with and without an XML declaration or BOM; rejects HTML embedding an `<svg>`; root must be first element; `weigh` wording; abort; plans (balanced, cleanse savings and no-op, crash beats lowcarb); kept original for minified input; feasible target; infeasible target wording; already-under; unsupported input; non-UTF-8 refusal; scripts and handlers preserved |
 | Optimizer unit tests                                  | `tests/optimize.test.ts`                           | every plan has a config; shrinks editor exports and keeps valid markup; `cleanse` is rendering-identical and gentler than `balanced`; precision reduces monotonically by plan; typed error on unparseable markup                                                                                                                                                                 |
 | Golden corpus                                         | `tests/integration/svg-corpus.integration.test.ts` | on an editor-style export: smaller valid SVG under every plan; `cleanse` strips comment, metadata and editor namespaces but keeps the drawing; monotonic size ladder; impossible target refused with `TARGET_INFEASIBLE`; input never mutated                                                                                                                                    |

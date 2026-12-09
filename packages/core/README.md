@@ -237,8 +237,8 @@ try {
 
 ## Diet plans
 
-Quality is a named contract, not a raw number. `DIET_PLANS` lists them from lossless to tiny; the default is
-`balanced`. Each plan maps to a **degrade ladder** (the encoder settings the search is allowed to try) and a
+Quality is a named contract, not a raw number. `DIET_PLANS` lists every plan name in the order `cleanse`, `balanced`, `lowcarb`, `keto`, `crash`, with the
+default second; it is not ordered by strictness, and the table below is. The default is `balanced`. Each plan maps to a **degrade ladder** (the encoder settings the search is allowed to try) and a
 **quality floor** (the minimum SSIM it must hold). Read them with `ladderForPlan(spec)`,
 `provisionalFloor(spec)`, or both at once via `tuningForPlan(spec)`.
 
@@ -303,15 +303,15 @@ The full per-field reference is in the
 ## Errors
 
 Every failure is an `OnadietError` with a stable `code` (`OnadietErrorCode`). Core itself **throws** only
-`INVALID_SIZE` and `UNKNOWN_PLAN`; the other codes are declared here so every adapter and caller shares one
+`INVALID_SIZE`, `UNKNOWN_PLAN` and `ABORTED` (through `throwIfAborted`, which `searchSize` calls); the other codes are declared here so every adapter and caller shares one
 vocabulary, and the adapters return them inside a `DietFailure` (`{ ok: false, reason, detail }`) from `slim`,
 or throw them from `weigh`.
 
 | Code                | When it happens                                                                                                                                                                                                                                                                                                                            | Raised by                                            |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
 | `INVALID_SIZE`      | `parseSize` cannot parse the text or does not know the unit; `formatBytes` gets a negative or non-finite count; `savedPercent` gets a non-positive input or negative output; `searchSize` gets a bad `fixedBytes`, a `floor` outside 0..1, or a non-positive `targetBytes`; `ssimMetric.measure` gets two rasters of different dimensions. | core (throws)                                        |
-| `UNKNOWN_PLAN`      | `resolvePlan` is given a name that is not one of `cleanse`, `balanced`, `lowcarb`, `keto`, `crash`; or a plan has no ladder tuning.                                                                                                                                                                                                        | core (throws)                                        |
-| `UNSUPPORTED_INPUT` | The bytes are not the adapter's format, cannot be parsed or decoded, are an animated image, or no candidate output format could encode the image.                                                                                                                                                                                          | adapters (`DietFailure`, or thrown by `weigh`)       |
+| `UNKNOWN_PLAN`      | `resolvePlan` is given a name that is not one of `cleanse`, `balanced`, `lowcarb`, `keto`, `crash`; `tuningForPlan` (and so `ladderForPlan` and `provisionalFloor`) is given a plan that has no ladder tuning.                                                                                                                             | core (throws)                                        |
+| `UNSUPPORTED_INPUT` | The bytes are not the adapter's format, cannot be parsed or decoded, are a multi-frame image, or no candidate output format could encode the image.                                                                                                                                                                                        | adapters (`DietFailure`, or thrown by `weigh`)       |
 | `SIGNED_PDF`        | The PDF carries a digital signature and re-saving would invalidate it. Pass `allowSigned: true` to proceed deliberately.                                                                                                                                                                                                                   | `@onadiet/pdf` (`DietFailure`)                       |
 | `ENCRYPTED_PDF`     | The PDF is encrypted or password-protected.                                                                                                                                                                                                                                                                                                | `@onadiet/pdf` (`DietFailure`, or thrown by `weigh`) |
 | `TARGET_INFEASIBLE` | The byte target cannot be met while holding the plan's quality floor, or cannot be met at all, or the best result is still over the target. Nothing is written.                                                                                                                                                                            | adapters (`DietFailure`)                             |

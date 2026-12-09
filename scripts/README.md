@@ -109,13 +109,13 @@ A failure that never reaches one of those messages (for example `Cannot find mod
 `sharp` load error) is thrown while resolving or loading the package and is reported the same way, as
 `smoke: FAILED — <the error message>`. The usual causes:
 
-| Message                                    | Likely cause                                                                                   |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `Cannot find module` / package path errors | Packages were not built, or an `exports` map points at a file the build no longer produces.    |
-| `missing export <name>`                    | An export was renamed or removed without updating the barrel, or the wrong condition resolves. |
-| `detect failed` / `wrong adapter kind`     | An adapter's sniffing or identity changed.                                                     |
-| `cli run(--help) failed`                   | The CLI bundle did not load, or the help text no longer contains `diet`.                       |
-| A native load error from `sharp`           | The native dependency did not install for this platform.                                       |
+| Message                                    | Likely cause                                                                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Cannot find module` / package path errors | Packages were not built, or an `exports` map points at a file the build no longer produces.                                                     |
+| `missing export <name>`                    | An export was renamed or removed without updating the barrel, or the wrong condition resolves.                                                  |
+| `detect failed` / `wrong adapter kind`     | An adapter's sniffing or identity changed.                                                                                                      |
+| `cli run(--help) failed`                   | `run(['--help'])` returned a non-zero code, or the help text no longer contains `diet`. A load failure gives a module-resolution error instead. |
+| A native load error from `sharp`           | The native dependency did not install for this platform.                                                                                        |
 
 ### What it stores
 
