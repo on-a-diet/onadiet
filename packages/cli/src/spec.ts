@@ -134,7 +134,7 @@ export const FLAGS: readonly FlagSpec[] = [
     names: ['--timeout'],
     value: { kind: 'ms' },
     description: 'Stop after this many milliseconds',
-    verbs: READERS,
+    verbs: SLIM_PLAN,
   },
   {
     names: ['--fast'],

@@ -113,6 +113,12 @@ describe('cli spec shape', () => {
     expect(flagsFor('plan').some((f) => f.names.includes('--out'))).toBe(false)
   })
 
+  it('offers --timeout only where it is honoured, not to weigh', () => {
+    expect(flagsFor('weigh').some((f) => f.names.includes('--timeout'))).toBe(false)
+    expect(flagsFor('slim').some((f) => f.names.includes('--timeout'))).toBe(true)
+    expect(flagsFor('plan').some((f) => f.names.includes('--timeout'))).toBe(true)
+  })
+
   it('keeps descriptions to one short plain line', () => {
     for (const item of [...FLAGS, ...VERBS]) {
       expect(item.description.length).toBeLessThanOrEqual(70)
