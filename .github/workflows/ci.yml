@@ -24,6 +24,9 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # About twice the slowest recent green run (just over 2 minutes), so a hung step fails instead of holding a
+    # runner for the six-hour default.
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +63,8 @@ jobs:
   # end-to-end regardless — only the deep 224-image regression sweep is conditional.
   integration:
     runs-on: ubuntu-latest
+    # About twice the slowest recent green run on main, where the PDF deck always runs (about 8 minutes).
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3

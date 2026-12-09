@@ -1,6 +1,7 @@
 // The pull-request workflow must keep running the release tests (with the private needles) and the
 // release-setup check against the GitHub environment, so a change that breaks the release setup fails on the
-// pull request, not on the tag. The steps may sit in any job of `ci.yml`.
+// pull request, not on the tag. The steps may sit in any job of `ci.yml`. Every job also carries a
+// `timeout-minutes`, so a hung step fails within minutes instead of holding a runner for the six-hour default.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -22,7 +23,15 @@ function stepRunning(steps, cmd) {
   return steps.find((s) => typeof s.run === 'string' && s.run.trim() === cmd)
 }
 
-const steps = stepsOf(parse(readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8')))
+/** The names of the jobs that set no numeric `timeout-minutes`. */
+function jobsWithoutTimeout(workflow) {
+  return Object.entries(workflow?.jobs ?? {})
+    .filter(([, def]) => typeof def?.['timeout-minutes'] !== 'number')
+    .map(([job]) => job)
+}
+
+const ci = parse(readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8'))
+const steps = stepsOf(ci)
 
 test('a CI job runs test:release with the private needles', () => {
   const step = stepRunning(steps, 'pnpm run test:release')
@@ -48,4 +57,14 @@ test('the detector sees a missing step, a missing env, and a step in any job', (
     run,
   )
   assert.equal(other.job, 'b')
+})
+
+test('every CI job is bounded by a timeout', () => {
+  assert.ok(Object.keys(ci.jobs ?? {}).length > 0, 'ci.yml has no jobs')
+  assert.deepEqual(jobsWithoutTimeout(ci), [])
+})
+
+test('the timeout detector sees a job without one, or with a non-number', () => {
+  const jobs = { a: { 'timeout-minutes': 5 }, b: {}, c: { 'timeout-minutes': '5' } }
+  assert.deepEqual(jobsWithoutTimeout({ jobs }), ['b', 'c'])
 })
