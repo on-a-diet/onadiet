@@ -25,6 +25,11 @@ const MAX_INPUT_PIXELS = 100_000_000
 async function decode(bytes: Uint8Array): Promise<RasterImage> {
   try {
     const meta = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).metadata()
+    // CMYK JPEG data cannot be decoded without converting it (libvips always maps CMYK to sRGB). A PDF labels
+    // such data DeviceCMYK, which is never slimmed; under any gray/RGB colour space it is malformed. Refuse it,
+    // so the image is left untouched instead of being re-encoded as RGB under its old colour space.
+    if (meta.space === 'cmyk')
+      throw new Error('CMYK JPEG data is left as it is (decoding would convert it)')
     const gray = meta.channels === 1 || meta.space === 'b-w'
     // keepIccProfile: without it libvips converts the samples to sRGB through a profile embedded in the JPEG
     // itself. PDF viewers ignore that profile (the PDF's /ColorSpace decides what the samples mean), so the

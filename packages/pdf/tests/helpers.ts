@@ -120,6 +120,26 @@ export async function makePdfWithArrayFilterImage(jpeg: Buffer): Promise<Uint8Ar
  * `/N n`. The profile bytes are a placeholder: onadiet never parses or alters the profile, it only reads
  * `/N` and keeps the colour-space entry as it is, so structural tests need no real ICC data.
  */
+/** A CMYK JPEG (4 components): a PDF should label it DeviceCMYK; under a gray/RGB colour space it is malformed. */
+export async function cmykJpeg(width = 400, height = 400): Promise<Buffer> {
+  return sharp(await bigJpeg(width, height))
+    .toColourspace('cmyk')
+    .jpeg({ quality: 95 })
+    .toBuffer()
+}
+
+/**
+ * A PDF whose single image is `jpeg` with its /ColorSpace forced to DeviceRGB, whatever the JPEG holds. Any
+ * /Decode remap pdf-lib wrote (it inverts CMYK data) is dropped, so eligibility does not reject the image
+ * before its JPEG data is ever decoded.
+ */
+export async function makePdfWithDeviceRgbImage(jpeg: Buffer): Promise<Uint8Array> {
+  return makePdfWithEditedImage(jpeg, (dict) => {
+    dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'))
+    dict.delete(PDFName.of('Decode'))
+  })
+}
+
 export async function makePdfWithIccImage(jpeg: Buffer, n: number): Promise<Uint8Array> {
   return makePdfWithEditedImage(jpeg, (dict, doc) => {
     const profile = doc.context.stream(new Uint8Array(128), { N: n })
@@ -127,6 +147,7 @@ export async function makePdfWithIccImage(jpeg: Buffer, n: number): Promise<Uint
       PDFName.of('ColorSpace'),
       doc.context.obj([PDFName.of('ICCBased'), doc.context.register(profile)]),
     )
+    dict.delete(PDFName.of('Decode')) // see makePdfWithDeviceRgbImage
   })
 }
 

@@ -3,7 +3,7 @@ import sharp from 'sharp'
 import type { RasterImage } from '@onadiet/core'
 import { sharpImageCodec, ssimMetric } from '../src/index'
 import { runImageCodecConformance, runQualityMetricConformance } from '@onadiet/testkit'
-import { bigJpeg, stripIccSegments } from './helpers'
+import { bigJpeg, cmykJpeg, stripIccSegments } from './helpers'
 
 runImageCodecConformance('sharp-jpeg', sharpImageCodec, () => bigJpeg(256, 256))
 
@@ -94,6 +94,12 @@ describe('sharpImageCodec specifics', () => {
     const converted = await sharp(tagged).raw().toBuffer() // what a converting decode returns
     expect(Buffer.from(decoded.pixels).equals(stored)).toBe(true)
     expect(Buffer.from(decoded.pixels).equals(converted)).toBe(false)
+  })
+
+  it('refuses CMYK JPEG data instead of converting it to RGB', async () => {
+    const cmyk = await cmykJpeg(64, 64)
+    expect((await sharp(cmyk).metadata()).space).toBe('cmyk')
+    await expect(sharpImageCodec.decode(cmyk)).rejects.toMatchObject({ code: 'UNSUPPORTED_INPUT' })
   })
 
   it('wraps a decode of non-image bytes in a typed error', async () => {

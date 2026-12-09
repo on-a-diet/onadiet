@@ -6,8 +6,10 @@ import { pdfAdapter } from '../src/index'
 import { findImages } from '../src/pdf-images'
 import {
   bigJpeg,
+  cmykJpeg,
   grayJpeg,
   makePdfWithArrayFilterImage,
+  makePdfWithDeviceRgbImage,
   makePdfWithIccImage,
   makePdfWithImage,
   makePdfWithImages,
@@ -115,6 +117,21 @@ describe('pdfAdapter.slim — happy path', () => {
 
   it('leaves an ICC-tagged image whose JPEG channel count disagrees with /N untouched', async () => {
     const input = await makePdfWithIccImage(await grayJpeg(800, 800), 3)
+    const result = await pdfAdapter.slim(input, { plan: 'crash' })
+    expect(result.output).toBeNull()
+  })
+
+  it.each([
+    ['DeviceRGB', () => cmykJpeg(600, 600).then(makePdfWithDeviceRgbImage)],
+    ['ICC-based RGB', () => cmykJpeg(600, 600).then((j) => makePdfWithIccImage(j, 3))],
+  ])('leaves CMYK JPEG data under a %s colour space untouched', async (_label, make) => {
+    const result = await pdfAdapter.slim(await make(), { plan: 'crash' })
+    expect(result.output).toBeNull()
+    if (result.outcome.ok) expect(result.outcome.keptOriginal).toBe(true)
+  })
+
+  it('leaves a gray JPEG under a DeviceRGB colour space untouched', async () => {
+    const input = await makePdfWithDeviceRgbImage(await grayJpeg(800, 800))
     const result = await pdfAdapter.slim(input, { plan: 'crash' })
     expect(result.output).toBeNull()
   })

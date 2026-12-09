@@ -119,7 +119,8 @@ one-element array `/Filter [ /DCTDecode ]`, in a `DeviceGray` or `DeviceRGB` col
 color-key mask, or `/Decode` remap. Scanned reports very often tag every page JPEG with an embedded ICC
 profile; those images are slimmed too, and the image keeps its `/ColorSpace` entry (the same profile object)
 exactly as it was — only the image data is replaced. Riskier images — ICCBased CMYK (four components),
-Indexed, Separation, DeviceN, Lab, CalRGB/CalGray, masked, or losslessly-stored photos — are **left
+Indexed, Separation, DeviceN, Lab, CalRGB/CalGray, masked, or losslessly-stored photos, and CMYK JPEG data
+mislabelled with a gray or RGB colour space (decoding it would convert its colours) — are **left
 untouched**. Faithful handling of those, and the lossless-photo → JPEG recode, are planned rather than
 active today.
 
