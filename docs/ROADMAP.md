@@ -598,7 +598,7 @@ so a future guard change can't corrupt the "which plan fits" verdict (defense in
 **First code scan (CodeQL default setup, on since 2026-12-09), and its review.** Six alerts on `main`, plus two
 findings of the review of the fix. Fixed in-phase, each with a test that a crafted input finishes in well under a
 second (the old code took seconds) and a differential run of a million random inputs showing valid input reads as
-before: `parseSize` in `@onadiet/core` matched a pattern with a whitespace run on both sides of the optional unit, so
+before (a one-off check, not kept in the repository): `parseSize` in `@onadiet/core` matched a pattern with a whitespace run on both sides of the optional unit, so
 an invalid size padded with spaces took quadratic time (100,000 spaces, about 8 seconds), and now trims, then matches
 a pattern no two quantifiers can share; the SVG adapter found its root tag with one regex that restarted at every
 `<svg`, so a run of unclosed ones took quadratic time (200 KB, about 5 seconds; found by the review, not the scan),
