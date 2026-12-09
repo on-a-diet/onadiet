@@ -1,8 +1,137 @@
 # scripts
 
-Scripts a maintainer or CI runs from the repository root. The release scripts back `.github/workflows/release.yml`
-and `.github/workflows/ci.yml`; their tests are in `tests/scripts/` (`pnpm run test:release`). The release steps
-themselves are in [`RELEASING.md`](../RELEASING.md).
+Repository-level scripts: small programs that are run by developers and CI, not shipped in any npm package.
+Each script is described below with what it checks, how to run it, and what a failure looks like.
+
+## Table of contents
+
+- [Package smoke test (`smoke.cjs`)](#package-smoke-test-smokecjs)
+  - [What it checks and why](#what-it-checks-and-why)
+  - [What it exercises](#what-it-exercises)
+  - [How to run it](#how-to-run-it)
+  - [When CI runs it](#when-ci-runs-it)
+  - [What a failure looks like](#what-a-failure-looks-like)
+  - [What it stores](#what-it-stores)
+- [Release scripts](#release-scripts)
+  - [check-release.mjs](#check-releasemjs)
+  - [changelog-section.mjs](#changelog-sectionmjs)
+  - [audit-release.mjs](#audit-releasemjs)
+  - [verify-tarballs.mjs](#verify-tarballsmjs)
+  - [verify-published.mjs](#verify-publishedmjs)
+
+## Package smoke test (`smoke.cjs`)
+
+### What it checks and why
+
+The unit tests import source files. This script does something different: it loads the **built** packages the
+way a user's project would, **by package name**, on real Node, under **both** module systems. That exercises
+each package's `exports` map (the `import` and `require` conditions), not just the files in `dist/`.
+
+It guards against the failures that only appear after packaging: a broken `exports` map, a missing build
+output, a CommonJS/ESM interop regression, or a native dependency (`sharp`) that fails to load. Any of these
+would pass every unit test and still ship a package that cannot be imported.
+
+For each of the five packages it checks that the expected exports exist and that one cheap, I/O-free behavior
+works:
+
+| Package          | Exports required                                                                        | Behavior checked                                                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@onadiet/core`  | `parseSize`, `formatBytes`, `savedPercent`, `resolvePlan`, `DIET_PLANS`, `OnadietError` | `parseSize('5mb')` is `5000000`; `resolvePlan('keto').plan` is `'keto'`.                                                                   |
+| `onadiet` (CLI)  | `run`, `nodePorts`                                                                      | `run(['--help'], nodePorts)` returns code `0` and output containing `diet`. `--help` touches no files, so the real ports are safe.         |
+| `@onadiet/pdf`   | `pdfAdapter`, `sharpImageCodec`, `ssimMetric`, `PDF_ADAPTER_KIND`                       | Adapter kind is `pdf`; `detect` accepts the bytes of `%PDF-`. Loading the package pulls in `sharp`, so a broken native install fails here. |
+| `@onadiet/image` | `imageAdapter`, `sniffImageFormat`, `sharpImageCodec`, `IMAGE_ADAPTER_KIND`             | Adapter kind is `image`; `detect` accepts PNG magic bytes; `sniffImageFormat` of a JPEG header is `jpeg`.                                  |
+| `@onadiet/svg`   | `svgAdapter`, `looksLikeSvg`, `optimizeSvg`, `configForPlan`                            | Adapter kind is `svg`; `detect` accepts `<svg `; `detect` rejects `%PDF` (no false positive).                                              |
+
+The script itself is dependency-free CommonJS (it builds its sample bytes with `Uint8Array.of`, not `Buffer`).
+
+### What it exercises
+
+```text
+                       scripts/smoke.cjs   (plain CommonJS, run by Node)
+                                │
+              ┌─────────────────┴─────────────────┐
+              ▼                                   ▼
+     require('<name>')                    await import('<name>')
+     "require" condition                  "import" condition
+     of each exports map                  of each exports map
+              │                                   │
+              └─────────────────┬─────────────────┘
+                                ▼
+     package name            resolves (via node_modules workspace link) to
+     ──────────────────      ───────────────────────────────────────────────
+     @onadiet/core     ───►  packages/core   dist/index.cjs  |  dist/index.js
+     onadiet           ───►  packages/cli    dist/index.cjs  |  dist/index.js
+     @onadiet/pdf      ───►  packages/pdf    dist/index.cjs  |  dist/index.js
+     @onadiet/image    ───►  packages/image  dist/index.cjs  |  dist/index.js
+     @onadiet/svg      ───►  packages/svg    dist/index.cjs  |  dist/index.js
+                                │
+                                ▼
+          check required exports exist  ->  call one cheap function  ->  compare to expected value
+                                │
+                                ▼
+          "smoke: OK — @onadiet/core, onadiet, @onadiet/pdf, @onadiet/image, @onadiet/svg
+                       load under import + require"
+```
+
+The names resolve because the repository root lists all five packages as workspace dependencies. The `dist`
+files named above are the ones the `core` and `cli` `exports` maps point at; the other packages are resolved
+the same way through their own maps.
+
+### How to run it
+
+The packages must be built first, because the script imports their `dist/` output:
+
+```bash
+pnpm run build
+pnpm run smoke
+```
+
+`pnpm run smoke` is the root script `node scripts/smoke.cjs`. The aggregate `pnpm run check` runs it last,
+after lint, format check, typecheck, tests and build. On success it prints one line and exits 0:
+
+```text
+smoke: OK — @onadiet/core, onadiet, @onadiet/pdf, @onadiet/image, @onadiet/svg load under import + require
+```
+
+### When CI runs it
+
+In the `check` job of `.github/workflows/ci.yml`, as the final step (`pnpm run smoke`), right after
+`pnpm run build`. That job runs on every pull request and every push to `main` (a push confined to `site/` or `assets/`
+skips it), on both Node 22 and Node 24.
+
+### What a failure looks like
+
+The script prints `smoke: FAILED — <reason>` to stderr and exits 1. The reason names the module system
+(`require` or `import`), the package and the problem:
+
+```text
+smoke: FAILED — require @onadiet/core: missing export parseSize
+smoke: FAILED — import: cli run(--help) failed
+smoke: FAILED — require @onadiet/pdf: detect failed
+```
+
+A failure that never reaches one of those messages (for example `Cannot find module '@onadiet/pdf'` or a
+`sharp` load error) is thrown while resolving or loading the package and is reported the same way, as
+`smoke: FAILED — <the error message>`. The usual causes:
+
+| Message                                    | Likely cause                                                                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Cannot find module` / package path errors | Packages were not built, or an `exports` map points at a file the build no longer produces.                                                     |
+| `missing export <name>`                    | An export was renamed or removed without updating the barrel, or the wrong condition resolves.                                                  |
+| `detect failed` / `wrong adapter kind`     | An adapter's sniffing or identity changed.                                                                                                      |
+| `cli run(--help) failed`                   | `run(['--help'])` returned a non-zero code, or the help text no longer contains `diet`. A load failure gives a module-resolution error instead. |
+| A native load error from `sharp`           | The native dependency did not install for this platform.                                                                                        |
+
+### What it stores
+
+Nothing. It reads built package files through Node's module loader, writes nothing to disk, uses no network,
+and leaves no temp files.
+
+## Release scripts
+
+The release scripts back `.github/workflows/release.yml` and `.github/workflows/ci.yml`; their tests are in
+`tests/scripts/` (`pnpm run test:release`). The release steps themselves are in [`RELEASING.md`](../RELEASING.md).
+The smoke test above runs in both flows, as the last check before the tarballs are made.
 
 ```text
  pull request (ci.yml)                    tag push vX.Y.Z (release.yml)
@@ -23,17 +152,7 @@ themselves are in [`RELEASING.md`](../RELEASING.md).
 Every script exits 0 on success and non-zero on any failure, and each fails closed: input it cannot read is an error,
 never a pass. Errors go to stderr, prefixed with the script's name.
 
-## smoke.cjs
-
-Loads each built package by name (ESM and CJS entry points, the `diet` CLI's `--help`, and the native sharp load in `@onadiet/image` and `@onadiet/pdf`) as the last check before the
-tarballs are made. Runs in CI and in `pnpm run check`, after `pnpm run build`. No flags. A failure prints which
-package or entry point did not load.
-
-```text
-pnpm run build && pnpm run smoke
-```
-
-## check-release.mjs
+### check-release.mjs
 
 The release-setup check. Offline it verifies that `PUBLISHED_PACKAGES` in `release.yml` names exactly the publishable
 manifests under `packages/`, that every publishable package is at one version, and that every pending changeset
@@ -66,7 +185,7 @@ Errors, each naming what to fix:
 node ./scripts/check-release.mjs --tag v0.2.0
 ```
 
-## changelog-section.mjs
+### changelog-section.mjs
 
 Prints one version's section of `CHANGELOG.md`, used as the GitHub Release notes. Runs in `check-release.mjs --tag`
 (before anything is published) and in the `github-release` job (the real extraction).
@@ -81,7 +200,7 @@ comment; a section over the size cap (120,000 characters, under GitHub's body li
 node scripts/changelog-section.mjs v0.2.0 > notes.md
 ```
 
-## audit-release.mjs
+### audit-release.mjs
 
 Audits production dependencies at release time, because an advisory can appear after the merge, and blocks only on
 advisories that reach a published package (an advisory reaching only a private or example workspace is reported, not
@@ -99,7 +218,7 @@ level is printed as `::error::<severity> advisory in <module> ...` followed by t
 node ./scripts/audit-release.mjs --level=high
 ```
 
-## verify-tarballs.mjs
+### verify-tarballs.mjs
 
 Scans the packed tarballs (every byte, including sourcemaps) for private keys, cloud credentials, absolute home paths,
 references the public cannot follow, and the private needles. A hit is reported by pattern name, or by needle number
@@ -124,7 +243,7 @@ nothing for a package; and a finding, listed per package with the kind of patter
 LEAK_NEEDLES_FILE=.leak-needles node scripts/verify-tarballs.mjs --require-extra
 ```
 
-## verify-published.mjs
+### verify-published.mjs
 
 Reads the public npm registry after the publish and fails unless the set published equals `PUBLISHED_PACKAGES`, every
 package resolves at its version, and every one carries a provenance attestation. Runs in the `github-release` job,
