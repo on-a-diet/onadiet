@@ -37,7 +37,7 @@ published in the README. **v0.1 is done** — the PDF-to-a-target wedge works en
 safely, with honest receipts. By design, the npm publish waited for the distribution milestone;
 versions stayed `0.0.0` until the coordinated `0.1.0` first release (now shipped — see [Status](#status)).
 
-**v0.2 — standalone images & SVG, DONE.** Shipped in four parts: the raster path
+**Roadmap milestone v0.2 — standalone images & SVG, DONE.** Shipped in four parts: the raster path
 `@onadiet/image` (JPEG/PNG/WebP/AVIF, the format-switch lever, content heuristic, SSIM floors); the
 shared conformance testkit `@onadiet/testkit` + ssim→core; the image golden corpus + measured floor
 re-tune — the v0.1 floors held and stand; and the SVG vector path `@onadiet/svg` (svgo, float
@@ -509,7 +509,7 @@ cross-format "smallest wins", keto/crash auto-switch, cleanse, never-bigger, and
   license-clean 3-image corpus (photo + graphic + RGBA card) in a dedicated `test:integration` job; floors
   re-measured and stand.
 - _done_ · ~~**SVG** path.~~ Shipped `@onadiet/svg` (svgo) + CLI routing + golden
-  corpus. **v0.2 is complete — next is the tag.**
+  corpus. **Roadmap milestone v0.2 (standalone images and SVG) is complete.**
 
 **v0.2 SVG (`@onadiet/svg`) review.** Adversarial pass (correctness+security lens; a manual pass first, then
 the subagent lens after a session-limit reset). Fixed in-phase: a **HIGH silent-corruption bug** — `slim`
