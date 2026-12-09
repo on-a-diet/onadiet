@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { runFormatAdapterConformance } from '@onadiet/testkit'
 import { looksLikeSvg, svgAdapter } from '../src/adapter'
-import { messySvg, minimalSvg, pathHeavySvg, svgWithBom, text } from './helpers'
+import { messySvg, minimalSvg, pathHeavySvg, svgBytes, svgWithBom, text } from './helpers'
 
 // The shared FormatAdapter contract, same spec every adapter passes.
 runFormatAdapterConformance(
@@ -53,6 +53,25 @@ describe('weigh', () => {
     expect(w.causes[0]!.bytes).toBe(svg.length)
     expect(w.causes[0]!.label).toMatch(/120×120 svg/)
     expect(w.causes[0]!.label).toMatch(/element/)
+  })
+
+  it('finds the root tag of a crafted run of unterminated <svg tags in well under a second, not quadratic time', async () => {
+    // Each "<svg" used to scan to the end of the file for its ">", so 200 KB of them took seconds.
+    const crafted = svgBytes('<svg ' + '<svg '.repeat(40_000))
+    const started = performance.now()
+    const w = await svgAdapter.weigh(crafted)
+    expect(performance.now() - started).toBeLessThan(1_000)
+    expect(w.causes[0]!.label).toMatch(/^svg, /)
+  })
+
+  it('reads dimensions only from a root tag that is closed', async () => {
+    expect(
+      (await svgAdapter.weigh(svgBytes('<svg width="10" height="20"'))).causes[0]!.label,
+    ).toMatch(/^svg, /)
+    expect(
+      (await svgAdapter.weigh(svgBytes('<svg width="10" height="20"><rect/></svg>'))).causes[0]!
+        .label,
+    ).toMatch(/^10×20 svg/)
   })
 })
 

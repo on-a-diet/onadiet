@@ -13,7 +13,8 @@ const UNITS: Readonly<Record<string, number>> = {
 }
 
 // Matched against the trimmed input, so no two quantifiers can claim the same characters: a pattern with a
-// whitespace run on both sides of the optional unit takes quadratic time on a long run of spaces.
+// whitespace run on both sides of the optional unit takes quadratic time when a long run of spaces ends in an
+// invalid character.
 const SIZE_RE = /^([0-9]+(?:\.[0-9]+)?)\s*([a-zA-Z]+)?$/
 
 /** Parse a human size like `5mb`, `500kb`, `2.5 MiB`, or a bare byte count into a number of bytes. */
