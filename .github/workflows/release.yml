@@ -1,106 +1,524 @@
-name: Release
+# Release: publish the packages to npm, with build provenance, from a pushed version tag.
+#
+# A pushed `v*.*.*` tag publishes for real. A manual run defaults to a DRY RUN (pack and `npm publish --dry-run`,
+# no upload), so the pipeline can be exercised without publishing a version. A manual run publishes for real
+# (`dryRun=false`) only when it is dispatched on a version tag; on a branch it fails before any work.
+#
+# Three jobs, so that no dependency code runs beside the publish identity:
+#
+#   verify          Runs everything that executes code from the repository's dependencies, with `contents: read`
+#                   and NO `id-token` (so nothing in it can mint an OIDC token), no write scope and no
+#                   environment. It checks the tag against the tree, runs the whole gate and the audit, packs each
+#                   package to a tarball the way a publish would, leak-scans those tarballs and uploads them, with
+#                   a SHA256SUMS, as one artifact.
+#   publish         Needs `verify`, so the reviewer on the `release` environment approves a build that has already
+#                   passed. It holds `id-token: write` and runs no code from the repository: no checkout, no
+#                   `pnpm install`, no repository script. It downloads the artifact, checks the sums, installs one
+#                   exact npm, probes the registry and publishes the tarballs with `npm publish <file> --provenance`.
+#   github-release  Needs `publish`; the one job with `contents: write`. It runs only after a real publish from a
+#                   tag push: it reads the registry to confirm the release landed, then cuts one GitHub Release
+#                   for the tag, with the notes quoted from the root CHANGELOG.md.
+#
+# Authentication is npm Trusted Publishing (OIDC): there is NO long-lived NPM_TOKEN. That is also what lets each
+# package be set to "require two-factor authentication and disallow tokens", which rejects a token publish outright.
+#
+# Prerequisites (one-time, outside this file; see RELEASING.md):
+#   1. npmjs.com, each published package, Trusted Publisher: GitHub Actions, repository
+#      on-a-diet/onadiet, workflow `release.yml`, environment `release`, with "Allow npm publish"
+#      ticked (it is off by default). A publisher can be bound only to a package that ALREADY EXISTS on the
+#      registry, so a brand-new name is published by hand once first (RELEASING.md, "Bootstrapping a name").
+#      Nothing in CI can read a binding, so it stays a by-eye item, per name.
+#   2. GitHub, Settings, Environments, `release`: the maintainer as a REQUIRED REVIEWER, and a custom deployment
+#      policy that allows the tag pattern `v*.*.*` and nothing broader. `environment: release` alone is only a
+#      NAME: GitHub auto-creates a referenced environment that does not exist, WITHOUT protection rules, so a
+#      missing environment silently removes the pause. `verify` runs scripts/check-release.mjs --environment,
+#      which fails the run, before `publish` can start, when the environment is missing, has no reviewer, or
+#      does not admit the version tag.
+#
+# Every `uses:` is pinned to a full commit SHA (a moved tag cannot inject code); the trailing "# vX" comment is
+# the human-readable version, and Dependabot (github-actions, monthly) bumps both together.
 
-# Automated npm publishing driven by Changesets, authenticated with npm Trusted Publishing (OIDC) —
-# there is NO long-lived NPM_TOKEN. Two jobs:
-#   • prepare — keeps the "Version Packages" PR current from pending changesets, and decides whether a
-#               real publish is due (a public package version is ahead of the registry). Ungated.
-#   • publish — runs only when a publish is due, behind the "release" Environment (manual approval), and
-#               publishes tokenlessly with a signed provenance attestation, then tags + GitHub Releases.
-#
-# Prerequisites (one-time, outside this file):
-#   1. npmjs.com → each public package → Settings → Trusted Publisher: GitHub Actions, repo
-#      on-a-diet/onadiet, workflow `release.yml`. (onadiet, @onadiet/core|pdf|image|svg.)
-#   2. GitHub → Settings → Environments → create `release` with yourself as a required reviewer
-#      (that required reviewer IS the approval gate; without it, publish would run unpaused).
-#
-# Actions are pinned to full commit SHAs (supply-chain hardening); the trailing "# vX" comment is the
-# human-readable version. Dependabot (github-actions, monthly) bumps both the SHA and the comment.
+name: Release
 
 on:
   push:
-    branches: [main]
-    # The static site/brand assets never affect a release; don't spin this up for them.
-    paths-ignore:
-      - 'site/**'
-      - 'assets/**'
+    tags: ['v*.*.*'] # a real publish is triggered by pushing a version tag
+  workflow_dispatch:
+    inputs:
+      dryRun:
+        description: 'Dry run (pack + publish --dry-run, no upload)'
+        type: boolean
+        default: true
 
-# Least privilege: nothing at the top level; each job requests only what it needs.
-permissions: {}
+# Least privilege at the top level: read the repository, nothing else. `id-token: write` (the OIDC token that npm
+# Trusted Publishing and provenance need) is granted to the `publish` job ONLY, which runs no dependency code, and
+# `contents: write` to the `github-release` job ONLY. The job that runs the dependencies holds neither.
+permissions:
+  contents: read
 
+# NEVER cancel a release in flight: cancelling a build is free, but killing a release mid-publish leaves npm holding
+# part of the family, immutably. The group includes the REF: GitHub keeps ONE pending run per group and cancels
+# any earlier pending one, so in a group of the workflow alone a second tag, or a dry run, pushed while a release
+# waits for the reviewer would silently evict it. Per ref, two tags each get a slot, and a repeated push of the
+# SAME ref still cannot start a second concurrent publish, which is the property that matters.
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false # never cancel an in-flight publish
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# The packages this pipeline is expected to publish, by name. A COUNT alone catches a package going missing, but not
+# a rename, and not one package being removed while another is added. Naming them catches every direction:
+#
+#   - a name here that is missing, renamed, or carries `private: true` makes the run refuse, so a release cannot
+#     go green having shipped less than it claims;
+#   - a publishable package NOT named here is almost certainly an npm name that was never published, so no Trusted
+#     Publisher can exist for it, and this tokenless pipeline cannot create one. Releasing anyway would publish
+#     the packages before it and fail on it, leaving an immutable partial release.
+#
+# Adding a package therefore fails CI (scripts/check-release.mjs cross-checks this list against the real
+# workspace) until its name is bootstrapped and added here deliberately. That is the point.
+env:
+  # Every package this repository publishes, space-separated. They are released together at one
+  # version, and `publish` works the publish order out from the packed manifests (a package after every family
+  # package it depends on or peers with), so the order here is not it. Left as-is, CI fails and names them.
+  PUBLISHED_PACKAGES: 'onadiet @onadiet/core @onadiet/image @onadiet/pdf @onadiet/svg'
 
 jobs:
-  # ── Maintain the Version Packages PR, and decide if a publish is due. ──────────────────────────
-  prepare:
+  verify:
+    name: verify (gate, pack, scan)
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # push the changeset-release branch
-      pull-requests: write # open/update the Version Packages PR
     outputs:
-      should_publish: ${{ steps.check.outputs.should_publish }}
+      sums: ${{ steps.sums.outputs.sha256 }}
+    # 60: the job's work is the whole gate, a build and a pack. It has no environment, so no reviewer wait: a
+    # bound a few times the real duration is right, and a hung step fails in an hour rather than six.
+    timeout-minutes: 60
+    # No `id-token`, no write scope, no environment: this job runs the dependencies' code in lint, test and build
+    # (`allowBuilds` denies install scripts), so it holds nothing that could publish or write. `actions: read` is read-only and costs nothing: it lets
+    # the environment check read the `release` environment's rules with the workflow token, which a private
+    # repository would require (on a public one the endpoint answers without it).
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      # A real publish by hand is allowed only from a version tag. A dispatch with dryRun=false on a branch (or on
+      # any ref that is not a version tag) fails here, first, before the checkout, the install or the build.
+      - name: Refuse a real publish that does not start from a version tag
+        if: github.event_name == 'workflow_dispatch' && !inputs.dryRun && !startsWith(github.ref, 'refs/tags/v')
+        run: |
+          echo "::error::a real publish runs only from a version tag (refs/tags/v...); this run is on ${GITHUB_REF}, which is not one. Tag the release and dispatch on the tag, or push the tag."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: the tagged commit is checked against `main`'s, and the gate reads history.
+          fetch-depth: 0
+          # Nothing here writes to the repository, so the token is not left in the checkout's git config for
+          # the dependencies' scripts to read; `main` is fetched without it (it is public in a public repository, and
+          # a private one needs `persist-credentials: true` on this checkout).
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Opens/updates the Version Packages PR while changesets are pending; a no-op once it is merged.
-      - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
-        with:
-          version: pnpm run version-packages
+
+      # Only a commit that is on `main` may be released: a tag on a feature branch, or on a commit a squash
+      # merge dropped, would publish a tree no review saw. Read-only: it fetches nothing but `main`.
+      - name: Refuse a tagged commit that is not on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "::error::the tagged commit $(git rev-parse HEAD) is not on main. Tag the commit the release pull request made on main."
+            exit 1
+          fi
+          # The approver reads this on the run's summary page before approving `release`.
+          {
+            echo "### Tagged commit"
+            echo
+            echo "- tag: \`${GITHUB_REF_NAME}\`"
+            echo "- commit: \`$(git rev-parse HEAD)\`"
+            echo "- on main: yes (an ancestor of \`origin/main\` at $(git rev-parse --short FETCH_HEAD))"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # What a version tag promises, checked against the tree before the slow gate and before anything is packed:
+      # the tag is `v` plus the version of every package, every package moves in lockstep, no changeset note is left
+      # pending (the version bump consumed them), and the changelog has a non-empty section for the version (it is
+      # the Release's notes). A missing section is a two-line edit now; a published tarball is immutable outside a
+      # 72-hour window.
+      - name: Check the tag against the tree
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/check-release.mjs --tag "${GITHUB_REF_NAME}"
+
+      # The approval gate is the only thing between a tag and an immutable npm publish, and it lives in
+      # repository settings rather than in this file, so nothing in a diff shows when it disappears. It is checked
+      # here, in the job BEFORE `publish`, because a missing environment is auto-created unprotected: `publish`
+      # would then run without pausing. Fails CLOSED on any API error. The token only raises the rate limit; the
+      # endpoints are public.
+      - name: Verify the release environment is really configured
+        run: node scripts/check-release.mjs --environment
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # A publish is due iff some public package's local version is ahead of the registry — i.e. the
-      # Version Packages PR just merged. This gates the publish job so the approval prompt fires on real
-      # releases only, not on every feature merge (which merely refreshes the PR above).
-      - id: check
+
+      # Re-run the gates against the exact commit being published: a green `main` is necessary but not sufficient.
+      # `test:release` holds the release scripts' own tests. This does NOT repeat CI's slower jobs (an integration
+      # job, a Node matrix): it builds on the one Node in `.nvmrc`, and RELEASING.md says to check that `main` is
+      # green before tagging. The private needles are not in these steps' environment, but that is not isolation:
+      # every step of this job runs as the same user in the same checkout after the dependencies' code has run in
+      # lint, test and build, and a step can change what a later step runs (a file in the checkout, `$GITHUB_PATH`,
+      # `$GITHUB_ENV`; GitHub blocks `NODE_OPTIONS` there). A compromised dependency could read them in the scan
+      # below, as it could in CI, which hands them to `test:release`. They hold names, never credentials.
+      - run: pnpm run lint
+      - run: pnpm run format:check
+      - run: pnpm run typecheck
+      - run: pnpm run test
+      - run: pnpm run test:release
+
+      # The one gate whose verdict changes with no commit at all: an advisory published against a runtime
+      # dependency after `main` went green makes this tree newly vulnerable without touching a byte of it.
+      # Scoped to advisories that reach a PUBLISHED package: a gate that fails for something the release cannot
+      # fix is one people learn to bypass.
+      - name: Audit what actually ships
+        run: node scripts/audit-release.mjs --level=high
+
+      # Build explicitly, so the tarballs never depend on an earlier step having left a fresh `dist/` behind (a
+      # package whose `prepack` builds is fine too: the build is then simply done twice). `smoke` loads each built
+      # package by name: it is the last check before the tarballs are made.
+      - name: Build every package
+        run: pnpm run build
+      - name: Smoke-test the build
+        run: pnpm run smoke
+
+      # Pack every package to a tarball the way a publish does: `pnpm pack` rewrites each `workspace:` and
+      # `catalog:` range to the exact version, so the tarball's `package.json` is the one npm will publish. These
+      # files are what the next steps scan, checksum and upload, and what `publish` publishes.
+      - name: Pack every package to a tarball
+        run: |
+          shopt -s nullglob # an unmatched glob would otherwise loop once on the literal string
+          : "${PUBLISHED_PACKAGES:?PUBLISHED_PACKAGES must be set at the workflow level}"
+          read -ra expected <<< "$PUBLISHED_PACKAGES"
+          # The directories come from the release script, which skips private packages, so a private workspace
+          # package is not packed. A failure of the script yields an empty list, and the count check refuses it.
+          mapfile -t pkgs < <(node scripts/check-release.mjs --print-publishable-dirs)
+          if [ "${#pkgs[@]}" -ne "${#expected[@]}" ]; then
+            echo "::error::expected ${#expected[@]} publishable packages (PUBLISHED_PACKAGES), found ${#pkgs[@]} — refusing to release"
+            exit 1
+          fi
+          dest="$RUNNER_TEMP/release-tarballs"
+          mkdir -p "$dest"
+          for dir in "${pkgs[@]}"; do
+            (cd "$dir" && pnpm pack --pack-destination "$dest")
+          done
+          packed=("$dest"/*.tgz)
+          if [ "${#packed[@]}" -ne "${#pkgs[@]}" ]; then
+            echo "::error::packed ${#packed[@]} tarballs from ${#pkgs[@]} packages"
+            exit 1
+          fi
+
+      # Hold the PACKED ARTIFACT to the same standard as the source. dist/ is gitignored, so source- and
+      # history-based scanners cannot see it, and the sourcemaps carry every source comment verbatim into the
+      # tarball via `sourcesContent`. `--from` scans the tarballs packed above, the very files that are uploaded and
+      # published, and fails on a missing or extra one. The private needles (private names) cannot be written into
+      # this repository without publishing them, so they arrive as a repository secret; `--require-extra` stops the
+      # release if the secret is missing, rather than letting the scan quietly check less. It runs on dry runs too:
+      # a dry run whose job is to prove the pipeline should exercise the gates, not skip them.
+      - name: Leak-scan the packed tarballs
+        run: node scripts/verify-tarballs.mjs --require-extra --from "$RUNNER_TEMP/release-tarballs"
+        env:
+          LEAK_SCAN_EXTRA: ${{ secrets.LEAK_SCAN_EXTRA }}
+
+      # The sums are written after the scan, over the scanned files. `publish` checks them before it does
+      # anything else: they catch a file that changed or went missing between the two jobs.
+      #
+      # SHA256SUMS travels inside the artifact it protects, so its own digest is also handed to `publish` as a job
+      # output, which does not travel with the artifact: a replaced artifact cannot carry a matching sums file.
+      - name: Record the tarball checksums
+        id: sums
+        run: |
+          cd "$RUNNER_TEMP/release-tarballs"
+          sha256sum -- *.tgz > SHA256SUMS
+          echo "sha256=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # The approver reads this on the run's summary page: what `publish` will upload, by name and sum.
+          {
+            echo "### Tarballs that \`publish\` will upload"
+            echo
+            echo "\`\`\`"
+            cat SHA256SUMS
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Short retention: the artifact only has to outlive the reviewer's approval. If it has expired by then the
+      # download fails and the release is re-run, which re-verifies; nothing publishes from a stale build.
+      # `overwrite: true` so "Re-run all jobs" replaces the artifact (and its sums) instead of failing on the name.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/release-tarballs
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: publish (tokenless, provenance)
+    needs: verify
+    runs-on: ubuntu-latest # provenance needs a GitHub-hosted runner's OIDC identity, never a self-hosted one
+    # 360, GitHub's default, set EXPLICITLY so it reads as a decision. The job's execution is a minute or two; the
+    # bound is long because it waits on the `release` environment's required reviewer first, and whether that wait
+    # counts against `timeout-minutes` is not something the docs state plainly. Too long costs idle minutes; too
+    # short kills a release mid-publish, leaving part of the family on npm, immutably.
+    timeout-minutes: 360
+    environment: release # manual-approval gate (required reviewer on the environment)
+    # The only job that can mint the OIDC token. It runs no code from the repository's dependency tree: no checkout,
+    # no install, no repository script. Everything it executes is the runner's own tools, the pinned actions below,
+    # one exact npm, and the inline shell in this file.
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      published: ${{ steps.report.outputs.published }}
+    steps:
+      # The tarballs `verify` packed and scanned, and their checksums.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarballs
+          path: ${{ runner.temp }}/release-tarballs
+
+      # Before anything else touches the files: the sums file is the one `verify` recorded (its digest arrives as a
+      # job output, not inside the artifact), every tarball matches its recorded sum, and the directory holds
+      # nothing but those tarballs and the sums file (an extra .tgz would be published unchecked).
+      - name: Check the tarball checksums
+        env:
+          EXPECTED_SUMS_SHA256: ${{ needs.verify.outputs.sums }}
+        run: |
+          cd "$RUNNER_TEMP/release-tarballs"
+          actual="$(sha256sum SHA256SUMS | cut -d' ' -f1)"
+          if [ -z "$EXPECTED_SUMS_SHA256" ] || [ "$actual" != "$EXPECTED_SUMS_SHA256" ]; then
+            echo "::error::SHA256SUMS is not the file verify recorded (expected ${EXPECTED_SUMS_SHA256:-nothing}, got $actual): the artifact was replaced or damaged"
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS
+          listed="$(sed 's/^[0-9a-f]*  //' SHA256SUMS | sort)"
+          present="$(find . -maxdepth 1 -mindepth 1 ! -name SHA256SUMS -printf '%f\n' | sort)"
+          if [ -z "$listed" ] || [ "$listed" != "$present" ]; then
+            echo "::error::the artifact is not exactly the tarballs listed in SHA256SUMS. Listed: $listed. Present: $present"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+
+      # Trusted Publishing (OIDC) requires npm 11.5.1 or newer; the runner's bundled npm is older.
+      #
+      # An EXACT version, because this is the one job that holds the publish identity and the npm that runs in it
+      # is code with that identity. A range resolves at run time to whatever npm shipped that morning: nothing in
+      # a diff would say which npm published. So a new npm is a deliberate, reviewed edit of this one line
+      # (RELEASING.md, "Bumping npm"). Dependabot does not bump it: the version sits in a shell string.
+      - name: Install the exact npm for Trusted Publishing
+        run: npm install -g npm@11.21.1
+
+      # Read the tarballs themselves, since they are what will be published: exactly the packages in
+      # PUBLISHED_PACKAGES, one tarball each, every one at one version (the tag's, on a tag ref), none private.
+      # Writes `name<TAB>version<TAB>file` lines in dependency order (a package after every family package it
+      # depends on or peers with, so the core lands before the packages that need it) for the steps below.
+      # Node's own modules and `tar` only: no repository code runs here.
+      - name: Check the tarball set and work out the publish order
+        run: |
+          : "${PUBLISHED_PACKAGES:?PUBLISHED_PACKAGES must be set at the workflow level}"
+          node - <<'EOF'
+          const { execFileSync } = require('node:child_process');
+          const { readdirSync, writeFileSync } = require('node:fs');
+          const { join } = require('node:path');
+          const dir = join(process.env.RUNNER_TEMP, 'release-tarballs');
+          const expected = process.env.PUBLISHED_PACKAGES.split(/\s+/).filter(Boolean).sort();
+          const fail = (message) => {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          };
+          if (expected.length < 1) fail('PUBLISHED_PACKAGES names no package');
+          const files = readdirSync(dir).filter((f) => f.endsWith('.tgz')).sort();
+          const pkgs = files.map((file) => {
+            const manifest = JSON.parse(
+              execFileSync('tar', ['-xzOf', join(dir, file), 'package/package.json'], {
+                encoding: 'utf8',
+              }),
+            );
+            return { file, name: manifest.name, version: manifest.version, manifest };
+          });
+          const names = pkgs.map((p) => p.name).sort();
+          if (names.join(' ') !== expected.join(' ')) {
+            fail(`the tarballs are for [${names.join(', ')}] but PUBLISHED_PACKAGES names [${expected.join(', ')}]`);
+          }
+          for (const p of pkgs) {
+            if (!p.name || !p.version) fail(`${p.file} has no name or version`);
+            if (p.manifest.private === true) fail(`${p.name} is private: it cannot be published`);
+          }
+          const versions = new Set(pkgs.map((p) => p.version));
+          if (versions.size !== 1) fail(`the tarballs are at more than one version: ${[...versions].join(', ')}`);
+          const ref = process.env.GITHUB_REF ?? '';
+          if (ref.startsWith('refs/tags/v')) {
+            const tag = (process.env.GITHUB_REF_NAME ?? '').replace(/^v/, '');
+            if (!versions.has(tag)) fail(`tag v${tag} does not match the tarballs' version ${[...versions][0]}`);
+          }
+          const familyDeps = (p) =>
+            ['dependencies', 'peerDependencies', 'optionalDependencies']
+              .flatMap((field) => Object.keys(p.manifest[field] ?? {}))
+              .filter((dep) => names.includes(dep));
+          const ordered = [];
+          const done = new Set();
+          let rest = pkgs;
+          while (rest.length > 0) {
+            const ready = rest.filter((p) => familyDeps(p).every((dep) => done.has(dep)));
+            if (ready.length === 0) fail('the packages depend on each other in a cycle');
+            for (const p of ready) {
+              ordered.push(p);
+              done.add(p.name);
+            }
+            rest = rest.filter((p) => !done.has(p.name));
+          }
+          writeFileSync(
+            join(process.env.RUNNER_TEMP, 'publish-order.tsv'),
+            ordered.map((p) => `${p.name}\t${p.version}\t${p.file}\n`).join(''),
+          );
+          console.log(ordered.map((p) => `${p.name}@${p.version}`).join('\n'));
+          EOF
+
+      # Two things npm will not tell you until it is too late, both of which produce a PARTIAL release of a family
+      # that ships in lockstep, the one npm state that cannot be undone.
+      #
+      #   1. A NAME THAT DOES NOT EXIST YET. This pipeline authenticates by OIDC against a Trusted Publisher, a
+      #      per-package npm setting that cannot be bound to a package that has never been published. Publishing
+      #      walks the packages in dependency order and stops at the first failure, so a family where
+      #      the core is published and a new package is not would leave the earlier packages on the
+      #      registry, immutably, and then fail. Create the name first, bind its Trusted Publisher, then tag.
+      #
+      #   2. A VERSION THAT IS ALREADY THERE. A re-run, or a tag cut against a version some package was
+      #      hand-published at, would publish some packages and be rejected on the others. Refusing it here,
+      #      before the first publish, leaves nothing half done.
+      #
+      # Both are read-only probes of the registry. Both FAIL CLOSED: `npm view` exits non-zero for a missing name
+      # AND for a 5xx, a rate limit or a timeout, so only a clean 404 is read as "not there".
+      - name: Refuse to publish an unbootstrapped name or a version already on the registry
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || !inputs.dryRun)
+        run: |
+          fail=0
+          # File descriptor 3, so `npm view` cannot read the loop's input.
+          while IFS=$'\t' read -r NAME VER _ <&3; do
+            # `x="$(cmd)"; rc=$?` does NOT work under `set -e` (the Actions default shell): the failing
+            # substitution aborts the step before `$?` is read. `|| rc=$?` keeps the command in a list.
+            probe_rc=0
+            probe_err="$(npm view "$NAME" version 2>&1 >/dev/null)" || probe_rc=$?
+            if [ "$probe_rc" -ne 0 ] && ! printf '%s' "$probe_err" | grep -qiE 'code E404|404 Not Found|is not in th'; then
+              echo "::error::could not reach the registry to check $NAME — refusing to release rather than guess. $probe_err"
+              fail=1
+            elif [ "$probe_rc" -ne 0 ]; then
+              echo "::error::$NAME does not exist on the registry. A Trusted Publisher cannot be bound to a package that has never been published, so this tokenless workflow cannot create it — publish the name once by hand, bind its Trusted Publisher on npmjs.com, then re-tag (RELEASING.md, \"Bootstrapping a name\"). Releasing now would publish the packages that DO exist and fail on this one, leaving a partial, immutable release."
+              fail=1
+            else
+              ver_rc=0
+              ver_err="$(npm view "$NAME@$VER" version 2>&1 >/dev/null)" || ver_rc=$?
+              if [ "$ver_rc" -eq 0 ]; then
+                echo "::error::$NAME@$VER is already on the registry. Publishing would be rejected for it, after the packages before it had gone out. Bump the version."
+                fail=1
+              elif ! printf '%s' "$ver_err" | grep -qiE 'code E404|404 Not Found|is not in th'; then
+                echo "::error::could not reach the registry to check $NAME@$VER — refusing to release rather than guess. $ver_err"
+                fail=1
+              fi
+            fi
+          done 3< "$RUNNER_TEMP/publish-order.tsv"
+          [ "$fail" -eq 0 ] || exit 1
+
+      # Dry run on manual dispatch (the default): validates only, mints no attestation, needs no auth token.
+      # `publishConfig.access=public` lives in package.json. Provenance is opted into here, by `--provenance`.
+      # Each tarball is published by file, in the order worked out above. The dependency versions in each tarball
+      # were fixed when it was packed.
+      - name: Publish (dry-run)
+        if: github.event_name == 'workflow_dispatch' && inputs.dryRun
+        run: |
+          # npm refuses a dry run of a version already on the registry ("You cannot publish over ..."), as it
+          # refuses the real publish, so such a tarball is skipped. A failed `npm view` (a 404 or a transient
+          # error) still attempts the dry run.
+          while IFS=$'\t' read -r NAME VER FILE <&3; do
+            if npm view "$NAME@$VER" version >/dev/null 2>&1; then
+              echo "::notice::$NAME@$VER is already on the registry; npm's dry run would refuse it, so it is skipped"
+              continue
+            fi
+            # npm refuses to publish a prerelease without an explicit dist-tag, and `latest` must not move to one.
+            tag=()
+            case "$VER" in *-*) tag=(--tag next) ;; esac
+            npm publish "$RUNNER_TEMP/release-tarballs/$FILE" --provenance --access public --dry-run "${tag[@]}"
+          done 3< "$RUNNER_TEMP/publish-order.tsv"
+
+      # Real, provenance-signed publish, ONLY from a vX.Y.Z tag ref: a pushed tag, or a dispatch on a tag with
+      # dryRun=false. A dispatch on a tag with dryRun still true can NOT publish for real, and a dispatch on a
+      # branch with dryRun=false never gets here: the first step of `verify` fails it. Every real publish has
+      # passed the tag and version guards above.
+      - name: Publish (real)
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || !inputs.dryRun)
+        # No NODE_AUTH_TOKEN and no NPM_CONFIG_PROVENANCE: npm authenticates from this workflow's OIDC identity
+        # (Trusted Publishing), and `--provenance` is passed on the command line, so a failed attestation fails the
+        # publish instead of publishing the tarball unsigned. A token here would introduce a long-lived secret AND
+        # be rejected outright by the packages' "require two-factor authentication and disallow tokens" setting.
+        run: |
+          while IFS=$'\t' read -r _ VER FILE <&3; do
+            # npm refuses to publish a prerelease without an explicit dist-tag, and `latest` must not move to one.
+            tag=()
+            case "$VER" in *-*) tag=(--tag next) ;; esac
+            npm publish "$RUNNER_TEMP/release-tarballs/$FILE" --provenance --access public "${tag[@]}"
+          done 3< "$RUNNER_TEMP/publish-order.tsv"
+
+      # Runs only when every package above published: what the `github-release` job verifies against the
+      # registry, and the only output of this job.
+      - name: Report what was published
+        id: report
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || !inputs.dryRun)
+        run: |
+          published="$(node -p "JSON.stringify(require('fs').readFileSync(process.env.RUNNER_TEMP + '/publish-order.tsv', 'utf8').trim().split('\n').map((l) => { const [name, version] = l.split('\t'); return { name, version }; }))")"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+
+  # Cut the GitHub Release from the same tag, with notes lifted verbatim from CHANGELOG.md.
+  #
+  # A SEPARATE job, deliberately. Creating a Release needs `contents: write`, and the publish job is meant to
+  # carry only the OIDC `id-token` permission, so the write scope lives here, on a job that cannot publish.
+  #
+  # `needs: publish` plus the tag-push condition mean a Release only ever appears for a version that really
+  # published; and before it is created the registry itself is asked whether every package is there at that
+  # version with a provenance attestation. Nothing here is approval-gated a second time: the human already
+  # approved the publish, and this job cannot ship code. It checks out the tagged commit and runs two scripts,
+  # but installs nothing.
+  github-release:
+    name: github release (notes from CHANGELOG)
+    needs: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the Release object; NOT granted to the publish job above
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # `gh` authenticates with GH_TOKEN, so the checkout's git config needs no token.
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      # A green publish step is not proof that anything published. Ask the registry itself: the set matches the
+      # declared packages, each version resolves, and each carries provenance.
+      - name: Verify the release landed on the registry
+        env:
+          PUBLISHED: ${{ needs.publish.outputs.published }}
+        run: node scripts/verify-published.mjs "$PUBLISHED" "$PUBLISHED_PACKAGES"
+      # Fails loudly on a missing, empty or oversize section rather than publishing blank notes.
+      - name: Extract the release notes
+        run: node scripts/changelog-section.mjs "${GITHUB_REF_NAME}" > "$RUNNER_TEMP/notes.md"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          should=false
-          for f in packages/*/package.json; do
-            [ "$(node -p "require('./$f').private === true")" = "true" ] && continue
-            name=$(node -p "require('./$f').name")
-            local=$(node -p "require('./$f').version")
-            reg=$(npm view "$name" version 2>/dev/null || echo none)
-            if [ "$local" != "$reg" ]; then
-              echo "→ $name: local $local vs registry $reg — will publish"
-              should=true
-            else
-              echo "  $name: $local already on the registry"
-            fi
-          done
-          echo "should_publish=$should" >> "$GITHUB_OUTPUT"
-
-  # ── Publish (gated). Tokenless via OIDC; provenance-signed. ────────────────────────────────────
-  publish:
-    needs: prepare
-    if: needs.prepare.outputs.should_publish == 'true'
-    runs-on: ubuntu-latest
-    environment: release # manual-approval gate (required reviewer on the environment)
-    permissions:
-      contents: write # changesets/action pushes git tags + creates GitHub Releases
-      id-token: write # OIDC for npm Trusted Publishing + provenance
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # Trusted Publishing (OIDC) requires npm ≥ 11.5.1; the runner's bundled npm is older.
-      - run: npm install -g npm@latest
-      # `pnpm run release` = turbo build + `changeset publish`. changeset publish only publishes packages
-      # whose version isn't on the registry yet; npm authenticates via the OIDC token (no NPM_TOKEN) and
-      # NPM_CONFIG_PROVENANCE=true attaches a signed provenance attestation. The action then pushes tags
-      # and opens a GitHub Release per published package.
-      - uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
-        with:
-          publish: pnpm run release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_CONFIG_PROVENANCE: true
+          prerelease=()
+          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac # v1.0.0-rc.1 must not become "Latest"
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --verify-tag \
+            "${prerelease[@]}"

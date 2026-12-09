@@ -88,7 +88,7 @@ Ask for a target instead of a plan (`--to 5mb`) and the search stops as soon as 
 target can't be reached without dropping below the plan's quality floor, it **refuses honestly** (keeps your
 original, and tells you the smallest it could hit and to try a more aggressive plan). It never fakes the win.
 
-**Standalone images (v0.2)** get the same treatment, proven on a real photo + graphics golden corpus
+**Standalone images** get the same treatment, proven on a real photo + graphics golden corpus
 (license-clean; NASA public-domain "Blue Marble" + original artwork). Same floors, plus a **format-switch**
 lever — `--format auto` re-encodes to the smallest floor-holding format (WebP/AVIF):
 
@@ -102,7 +102,7 @@ graphics the WebP/AVIF switch takes savings past 99% while SSIM stays ~0.98. (SS
 a downscaled result is compared back at full size, so the number counts the downscale's cost.) Measured,
 never estimated.
 
-**SVG** (v0.2) gets its own vector pipeline via `svgo` — the diet plans map to optimization aggressiveness
+**SVG** gets its own vector pipeline via `svgo` — the diet plans map to optimization aggressiveness
 (float precision is the quality knob), and `cleanse` is genuinely lossless (strips editor cruft, leaves the
 geometry). A representative editor export slims **58%** on `cleanse` up to **78%** on `crash`, output always
 valid SVG.

@@ -37,7 +37,7 @@ published in the README. **v0.1 is done** — the PDF-to-a-target wedge works en
 safely, with honest receipts. By design, the npm publish waited for the distribution milestone;
 versions stayed `0.0.0` until the coordinated `0.1.0` first release (now shipped — see [Status](#status)).
 
-**v0.2 — standalone images & SVG, DONE.** Shipped in four parts: the raster path
+**Roadmap milestone v0.2 — standalone images & SVG, DONE.** Shipped in four parts: the raster path
 `@onadiet/image` (JPEG/PNG/WebP/AVIF, the format-switch lever, content heuristic, SSIM floors); the
 shared conformance testkit `@onadiet/testkit` + ssim→core; the image golden corpus + measured floor
 re-tune — the v0.1 floors held and stand; and the SVG vector path `@onadiet/svg` (svgo, float
@@ -73,11 +73,12 @@ five packages live on npm** (unscoped `onadiet` + `@onadiet/{core,pdf,image,svg}
 `0.1.0` first release, now `0.1.1`), and the marketing site live at
 [onadiet.pages.dev](https://onadiet.pages.dev) (Cloudflare Pages, auto-deploy — homepage demo + measured
 benchmarks, a Why/comparison page, a Docs/usage page). All five packages are now at `0.1.1` on npm.
-**Distribution:** npm, the Homebrew tap, and a Claude Code **Skill** (plugin + marketplace — `/plugin install onadiet`) are shipped; a cross-agent **MCP server** is the remaining channel. The automated publish
-workflow (`.github/workflows/release.yml`: Changesets auto release-PR + a gated publish job using **npm
-Trusted Publishing (OIDC)** + `--provenance`, no npm token) is added — replacing the by-hand `0.1.x`
-releases; activation needs a one-time per-package trusted-publisher config on npm + a required reviewer on
-the `release` environment.
+**Distribution:** npm, the Homebrew tap, and a Claude Code **Skill** (plugin + marketplace — `/plugin install onadiet`) are shipped; a cross-agent **MCP server** is the remaining channel. A release now
+starts when a maintainer pushes a `vX.Y.Z` tag (`.github/workflows/release.yml`): all five published packages move
+together at one version, a read-only `verify` job packs and leak-scans the tarballs, and after one approval on the
+`release` environment a gated `publish` job publishes those exact tarballs with **npm Trusted Publishing (OIDC)**,
+a pinned npm and `--provenance`, no npm token. It replaces the by-hand `0.1.x` releases; the Trusted Publisher
+bindings have not yet been exercised by a release. See [`RELEASING.md`](../RELEASING.md).
 
 ## Decisions locked
 
@@ -235,10 +236,12 @@ version machinery now runs. `changeset status` confirms the accumulated v0.4 cha
       scoped `@onadiet/{core,pdf,image,svg}`) as one coordinated first release — run manually with
       `changeset publish`.
 - [x] **Automated publish workflow** — [`.github/workflows/release.yml`](../.github/workflows/release.yml):
-      Changesets auto release-PR + a **gated** publish job (the `release` environment) that publishes
-      tokenlessly via **npm Trusted Publishing (OIDC)** with `--provenance`. Replaces the by-hand `0.1.x`
-      releases. Activation needs the one-time per-package trusted-publisher config + a required reviewer on
-      the `release` environment.
+      a pushed `vX.Y.Z` tag starts a read-only `verify` job (gate, pack, tarball leak scan), then a **gated**
+      `publish` job (the `release` environment, which admits only version tags) publishes those exact tarballs
+      tokenlessly via **npm Trusted Publishing (OIDC)** with `--provenance`, and a last job checks the registry before
+      it creates the GitHub Release. One hand-written root `CHANGELOG.md`; Changesets only bumps the versions.
+      Replaces the by-hand `0.1.x` releases and the earlier release workflow, whose publish job never ran.
+      Still owed: the first release through it, and a by-eye check of each package's Trusted Publisher binding.
 - [x] **Homebrew formula — shipped** in [`on-a-diet/homebrew-tap`](https://github.com/on-a-diet/homebrew-tap): `brew tap on-a-diet/tap && brew install onadiet` (verified installing on macOS; homebrew-core submission once notable).
 - [x] A Claude Code **Skill** wrapping the CLI — shipped as a plugin + marketplace (`/plugin marketplace add on-a-diet/onadiet` → `/plugin install onadiet`); portable [`SKILL.md`](../skills/onadiet/SKILL.md) follows the open [Agent Skills](https://agentskills.io) standard. (A cross-agent **MCP server** is a later thin wrapper.)
 - [x] **Marketing site — live** at [onadiet.pages.dev](https://onadiet.pages.dev) (Cloudflare Pages,
@@ -355,8 +358,8 @@ promotes on round-up; CLI not-implemented → exit 2 (not 1); smoke `await` fix;
 
 - ~~_minor_ · CI actions on floating tags → pin to commit SHAs~~ **DONE** — pinned (Dependabot actions + 30-day cooldown keeps them current).
 - _minor_ · no TS-7 forward-compat `--noEmit` gate (`typescript-next` run alongside the stable compiler); code is checked on stable TS 6. → v0.1.
-- _minor_ · publish provenance (OIDC + `--provenance`) not wired. → v0.4 (first publish).
-- _minor_ · `minimumReleaseAge` is a no-op on pnpm 9.x — either bump to pnpm ≥10.16 or rely on the Dependabot cooldown (current choice). → revisit at a pnpm-10 bump.
+- _minor_ · publish provenance (OIDC + `--provenance`) is wired but unexercised: `0.1.0` and `0.1.1` were published by hand without it. → the first tagged release.
+- ~~_minor_ · `minimumReleaseAge` is a no-op on pnpm 9.x~~ **DONE** — the repo is on pnpm 12, which enforces a 7-day `minimumReleaseAge` in `pnpm-workspace.yaml`, frozen installs included.
 - _nit_ · pure-core ESLint `process` selector misses destructuring/`globalThis`; add a `@/` path alias if import depth grows; golden-corpus harness → v0.1.
 
 **v0.1 review: core seams + SizeSearch (3 parallel lenses).** Fixed in-phase: infeasibility now
@@ -506,7 +509,7 @@ cross-format "smallest wins", keto/crash auto-switch, cleanse, never-bigger, and
   license-clean 3-image corpus (photo + graphic + RGBA card) in a dedicated `test:integration` job; floors
   re-measured and stand.
 - _done_ · ~~**SVG** path.~~ Shipped `@onadiet/svg` (svgo) + CLI routing + golden
-  corpus. **v0.2 is complete — next is the tag.**
+  corpus. **Roadmap milestone v0.2 (standalone images and SVG) is complete.**
 
 **v0.2 SVG (`@onadiet/svg`) review.** Adversarial pass (correctness+security lens; a manual pass first, then
 the subagent lens after a session-limit reset). Fixed in-phase: a **HIGH silent-corruption bug** — `slim`

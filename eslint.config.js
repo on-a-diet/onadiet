@@ -27,6 +27,10 @@ export default tseslint.config(
         exports: 'writable',
         __dirname: 'readonly',
         __filename: 'readonly',
+        // `fetch` and `setTimeout` are globals in every supported Node; the release scripts use both to probe
+        // the GitHub and npm registry APIs.
+        fetch: 'readonly',
+        setTimeout: 'readonly',
       },
     },
     rules: {
