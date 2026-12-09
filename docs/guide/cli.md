@@ -102,13 +102,13 @@ For tuning throughput on large folders, see the [performance guide](./performanc
 
 `diet` uses honest exit codes so scripts and CI can branch on the result. For the exhaustive breakdown with examples, see the [API reference](./api-reference.md).
 
-| Code | Meaning                                                                     |
-| ---- | --------------------------------------------------------------------------- |
-| `0`  | Success.                                                                    |
-| `1`  | Budget or target failed (a `check` gate, or an infeasible target).          |
-| `2`  | Processing error (including an aborted `--timeout`).                        |
-| `3`  | Invalid usage.                                                              |
-| `4`  | Unsafe operation blocked (e.g. would break a signed PDF without `--force`). |
+| Code | Meaning                                                                                                          |
+| ---- | ---------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                         |
+| `1`  | Budget or target failed (a `check` gate, or an infeasible target).                                               |
+| `2`  | Processing error (including an aborted `--timeout`, or a folder file that could not be read, staged or written). |
+| `3`  | Invalid usage.                                                                                                   |
+| `4`  | Unsafe operation blocked (e.g. would break a signed PDF without `--force`).                                      |
 
 ## Safety
 

@@ -108,6 +108,8 @@ type PlannedFile =
       readonly path: string
       readonly inputBytes: number
       readonly reason?: string
+      /** An I/O failure (read/stage), not a skip by choice. */
+      readonly failed?: true
     }
   | {
       readonly kind: 'commit'
@@ -163,7 +165,7 @@ async function planFile(
   try {
     bytes = await ports.readFile(abs)
   } catch {
-    return { kind: 'skip', path: rel, inputBytes: 0, reason: 'unreadable' }
+    return { kind: 'skip', path: rel, inputBytes: 0, reason: 'unreadable', failed: true }
   }
   let decision: FileDecision
   try {
@@ -208,7 +210,13 @@ async function planFile(
     try {
       source = { kind: 'staged', tempPath: await ports.stageTemp(destDir, slimmed) }
     } catch {
-      return { kind: 'skip', path: rel, inputBytes: bytes.length, reason: 'stage failed' }
+      return {
+        kind: 'skip',
+        path: rel,
+        inputBytes: bytes.length,
+        reason: 'stage failed',
+        failed: true,
+      }
     }
   }
   return {
@@ -229,21 +237,31 @@ const skippedEntry = (p: {
   path: string
   inputBytes: number
   reason?: string
+  failed?: true
 }): FolderFileEntry => ({
   path: p.path,
   action: 'skipped',
   inputBytes: p.inputBytes,
   outputBytes: 0,
   ...(p.reason !== undefined ? { reason: p.reason } : {}),
+  ...(p.failed === true ? { failed: true as const } : {}),
 })
 
+/** The walk's result: regular files plus the directories whose listing failed (permissions, a race). */
+interface Walk {
+  readonly files: string[]
+  /** Relative directory paths (`''` = the root) whose `readDir` threw; their contents were not visited. */
+  readonly unreadableDirs: string[]
+}
+
 /**
- * Recursively collect regular-file paths relative to `root` (POSIX `/`), skipping symlinks and special
- * files; depth and total-entry count are bounded so a hostile tree can't hang or OOM the run. Exported as
- * {@link listFiles} so `weigh`/`check` share the same hardened walk as `slim`.
+ * Recursively walk `root`, collecting regular-file paths relative to it (POSIX `/`) and the directories that
+ * could not be listed. Symlinks and special files are skipped; depth and total-entry count are bounded so a
+ * hostile tree can't hang or OOM the run.
  */
-export async function listFiles(ports: CliPorts, root: string): Promise<string[]> {
+async function walkTree(ports: CliPorts, root: string): Promise<Walk> {
   const files: string[] = []
+  const unreadableDirs: string[] = []
   let visited = 0 // every entry seen (files AND dirs) — bounds an all-directory fan-out, not just files
   async function recurse(rel: string, depth: number): Promise<void> {
     if (depth > MAX_DEPTH || visited >= MAX_ENTRIES) return
@@ -251,7 +269,8 @@ export async function listFiles(ports: CliPorts, root: string): Promise<string[]
     try {
       entries = await ports.readDir(rel === '' ? root : join(root, rel))
     } catch {
-      return // an unreadable subdir (permissions, a race) is skipped, not fatal — one bad dir ≠ whole run
+      unreadableDirs.push(rel) // recorded, not fatal — one bad dir must not abort the run, but must not vanish
+      return
     }
     for (const e of entries) {
       if (visited >= MAX_ENTRIES) return
@@ -264,7 +283,16 @@ export async function listFiles(ports: CliPorts, root: string): Promise<string[]
   }
   await recurse('', 0)
   files.sort() // deterministic manifest order regardless of readdir order
-  return files
+  unreadableDirs.sort()
+  return { files, unreadableDirs }
+}
+
+/**
+ * The sorted regular-file paths under `root`, from the same hardened walk `slim` uses, so `weigh`/`check`
+ * see the same tree. An unreadable directory contributes no files here (`slim` additionally reports it).
+ */
+export async function listFiles(ports: CliPorts, root: string): Promise<string[]> {
+  return (await walkTree(ports, root)).files
 }
 
 /**
@@ -288,12 +316,19 @@ export async function runFolder(
   opts: FolderOptions,
   decide: DecideFile,
 ): Promise<FolderManifest> {
-  const files = await listFiles(ports, opts.inputDir)
+  const { files, unreadableDirs } = await walkTree(ports, opts.inputDir)
   const planned = await mapPool(files, opts.concurrency ?? 1, (rel) =>
     planFile(ports, opts, decide, rel),
   )
 
-  const entries: FolderFileEntry[] = []
+  const entries: FolderFileEntry[] = unreadableDirs.map((dir) =>
+    skippedEntry({
+      path: `${dir === '' ? '.' : dir}/`,
+      inputBytes: 0,
+      reason: 'unreadable directory',
+      failed: true,
+    }),
+  )
   const seenOutputs = new Set<string>() // one output name → one input; sorted-first claims it
   for (const p of planned) {
     if (p.kind === 'skip') {
@@ -318,7 +353,7 @@ export async function runFolder(
           await ports.commitStaged(p.source.tempPath, outAbs)
         } catch {
           await removeTempQuietly(ports, p.source.tempPath)
-          entries.push({ ...skippedEntry(p), reason: 'write failed' })
+          entries.push({ ...skippedEntry(p), reason: 'write failed', failed: true })
           continue
         }
       } else {
@@ -328,14 +363,14 @@ export async function runFolder(
         try {
           data = await ports.readFile(join(opts.inputDir, p.path))
         } catch {
-          entries.push({ ...skippedEntry(p), reason: 'unreadable' })
+          entries.push({ ...skippedEntry(p), reason: 'unreadable', failed: true })
           continue
         }
         try {
           await ports.mkdirp(dirname(outAbs))
           await ports.writeFileAtomic(outAbs, data)
         } catch {
-          entries.push({ ...skippedEntry(p), reason: 'write failed' })
+          entries.push({ ...skippedEntry(p), reason: 'write failed', failed: true })
           continue
         }
       }
