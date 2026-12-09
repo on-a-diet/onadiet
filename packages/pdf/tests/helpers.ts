@@ -1,5 +1,5 @@
 /** Shared test fixtures — deterministic image + PDF builders (no disk, no randomness). */
-import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib'
+import { PDFDocument, PDFName, StandardFonts, type PDFDict } from 'pdf-lib'
 import sharp from 'sharp'
 import { findImages } from '../src/pdf-images'
 
@@ -77,19 +77,42 @@ export async function makePdfWithImages(jpegs: readonly Buffer[]): Promise<Uint8
 }
 
 /**
- * A PDF whose (DCTDecode) image carries an `/SMask` — must be treated as NOT slimmable (re-encoding it
- * would drop the soft transparency). Built by round-tripping so the image stream is real, then injecting
- * the key.
+ * A one-page PDF with a real embedded JPEG whose image dictionary is then edited — for exercising the
+ * eligibility rules (masks, array-form filters, decode parameters) on a genuine image stream.
  */
-export async function makePdfWithSMaskedImage(jpeg: Buffer): Promise<Uint8Array> {
+export async function makePdfWithEditedImage(
+  jpeg: Buffer,
+  edit: (dict: PDFDict, doc: PDFDocument) => void,
+): Promise<Uint8Array> {
   const doc = await PDFDocument.load(await makePdfWithImage(jpeg))
   const image = findImages(doc)[0]
   if (image === undefined) throw new Error('expected an embedded image')
-  image.stream.dict.set(
-    PDFName.of('SMask'),
-    doc.context.register(doc.context.obj({ Type: 'XObject', Subtype: 'Image' })),
-  )
+  edit(image.stream.dict, doc)
   return doc.save()
+}
+
+/**
+ * A PDF whose (DCTDecode) image carries an `/SMask` — must be treated as NOT slimmable (re-encoding it
+ * would drop the soft transparency).
+ */
+export async function makePdfWithSMaskedImage(jpeg: Buffer): Promise<Uint8Array> {
+  return makePdfWithEditedImage(jpeg, (dict, doc) => {
+    dict.set(
+      PDFName.of('SMask'),
+      doc.context.register(doc.context.obj({ Type: 'XObject', Subtype: 'Image' })),
+    )
+  })
+}
+
+/**
+ * A PDF whose JPEG uses the array form of a single filter, `/Filter [ /DCTDecode ]`, with the matching
+ * `/DecodeParms [ null ]` — equivalent to the bare name, and common in bank-statement and report PDFs.
+ */
+export async function makePdfWithArrayFilterImage(jpeg: Buffer): Promise<Uint8Array> {
+  return makePdfWithEditedImage(jpeg, (dict, doc) => {
+    dict.set(PDFName.of('Filter'), doc.context.obj([PDFName.of('DCTDecode')]))
+    dict.set(PDFName.of('DecodeParms'), doc.context.obj([null]))
+  })
 }
 
 /** A one-page text-only PDF (no image XObjects). */

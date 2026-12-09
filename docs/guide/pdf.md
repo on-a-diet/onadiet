@@ -113,8 +113,9 @@ Other in-spec filters are deliberately deferred:
   copyleft; CCITT is weaker.
 
 **"Simply slimmable" images only.** To avoid ever corrupting a file, `slim` re-encodes only plain,
-single-filter `DCTDecode` (JPEG) images in a `DeviceGray` or `DeviceRGB` colorspace with no soft-mask,
-color-key mask, or `/Decode` remap. Riskier images — ICCBased, Indexed, CMYK, masked, or losslessly-stored
+single-filter `DCTDecode` (JPEG) images, written either as `/Filter /DCTDecode` or as the equivalent
+one-element array `/Filter [ /DCTDecode ]`, in a `DeviceGray` or `DeviceRGB` colorspace with no decode
+parameters, soft-mask, color-key mask, or `/Decode` remap. Riskier images — ICCBased, Indexed, CMYK, masked, or losslessly-stored
 photos — are **left untouched**. Faithful handling of those, and the lossless-photo → JPEG recode, are
 planned rather than active today.
 

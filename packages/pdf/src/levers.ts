@@ -7,7 +7,8 @@
  * `quality:scale`; `recodeToJpeg` is not part of the key because the codec always emits JPEG, so recode
  * variants of the same operating point are identical.
  *
- * Only {@link PdfImage.slimmable} images (plain DCTDecode, Device gray/RGB, no mask/decode) are handled —
+ * Only {@link PdfImage.slimmable} images (single-filter DCTDecode, Device gray/RGB, no decode parameters,
+ * mask, or decode remap) are handled —
  * others are skipped and left untouched (re-encoding them would risk silent corruption).
  */
 import {
@@ -37,7 +38,7 @@ export async function buildImageLevers(
 ): Promise<PdfImageLever[]> {
   const levers: PdfImageLever[] = []
   for (const image of images) {
-    if (!image.slimmable) continue // plain DCTDecode gray/RGB, no mask/decode (see PdfImage.slimmable)
+    if (!image.slimmable) continue // see PdfImage.slimmable for what qualifies
     throwIfAborted(signal) // decoding every embedded image is unbounded work on a big deck — stay cancellable
     let raster: RasterImage
     try {
@@ -45,7 +46,7 @@ export async function buildImageLevers(
     } catch {
       continue // unreadable (corrupt) — leave the image untouched
     }
-    if (raster.channels !== 1 && raster.channels !== 3) continue // gray/RGB only in v0.1
+    if (raster.channels !== 1 && raster.channels !== 3) continue // gray/RGB only
 
     const cache = new Map<string, Promise<Candidate>>()
     const evaluate = (params: EncodeParams): Promise<Candidate> => {
