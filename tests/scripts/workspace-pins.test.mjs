@@ -2,12 +2,12 @@
  * Every dependency between this repository's own publishable packages is the exact pin `workspace:*`.
  *
  * The packages release together at one version, and `pnpm pack` writes `workspace:*` as the exact `X.Y.Z`, so a
- * published package never resolves a newer sibling than the one it was built and tested with. A range such as
+ * published package never resolves a newer version of another family package than the one it was built and tested with. A range such as
  * `workspace:^` lets it: an install can then hold two copies of the shared core at different versions, with no
  * install warning, a brand check on the core's types refuses the value from the other copy, and `instanceof`
  * fails across copies.
  *
- * A sibling is another publishable (non-private) package under `packages/`.
+ * A family package is another publishable (non-private) package under `packages/`.
  */
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
@@ -36,14 +36,14 @@ export function readManifests(root) {
     .map((e) => JSON.parse(readFileSync(join(dir, e.name, 'package.json'), 'utf8')))
 }
 
-/** One line per dependency of a publishable manifest on a publishable sibling that is not exactly `workspace:*`. */
+/** One line per dependency of a publishable manifest on a publishable family package that is not exactly `workspace:*`. */
 export function badPins(manifests) {
-  const siblings = new Set(manifests.filter((m) => m.private !== true).map((m) => m.name))
+  const family = new Set(manifests.filter((m) => m.private !== true).map((m) => m.name))
   const bad = []
   for (const m of manifests.filter((x) => x.private !== true)) {
     for (const field of FIELDS) {
       for (const [name, range] of Object.entries(m[field] ?? {})) {
-        if (siblings.has(name) && range !== 'workspace:*')
+        if (family.has(name) && range !== 'workspace:*')
           bad.push(`${m.name} ${field}.${name}: ${range}`)
       }
     }
@@ -52,14 +52,14 @@ export function badPins(manifests) {
 }
 
 describe('workspace pins', () => {
-  test('every sibling dependency in packages/* is exactly workspace:*', () => {
+  test('every family dependency in packages/* is exactly workspace:*', () => {
     const manifests = readManifests(ROOT)
     assert.ok(manifests.length > 0, 'no packages found under packages/')
     const bad = badPins(manifests)
     assert.deepEqual(bad, [], `use the exact pin workspace:* between packages:\n${bad.join('\n')}`)
   })
 
-  test('a caret range or a registry range between siblings is reported, the exact pin passes', () => {
+  test('a caret range or a registry range between family packages is reported, the exact pin passes', () => {
     const core = { name: '@scope/core', version: '1.0.0' }
     const exact = { name: '@scope/a', dependencies: { '@scope/core': 'workspace:*' } }
     assert.deepEqual(badPins([core, exact]), [])
