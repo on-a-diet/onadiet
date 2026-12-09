@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { runFolder, type DecideFile, type FileDecision, type FolderOptions } from '../src/folder'
-import type { CliPorts, DirEntry } from '../src/ports'
+import type { FolderPorts, DirEntry } from '../src/ports'
 
 /**
  * Direct unit tests for the folder orchestrator (`runFolder`) — its safety + degradation branches (symlink /
@@ -32,7 +32,7 @@ interface Config {
   readonly stageFail?: boolean
 }
 
-function makePorts(cfg: Config): CliPorts & {
+function makePorts(cfg: Config): FolderPorts & {
   readonly written: Map<string, Uint8Array>
   readonly staged: Map<string, Uint8Array>
 } {
@@ -117,7 +117,7 @@ describe('runFolder — walk safety', () => {
       children: { '/in': [entry('a.png', 'file'), entry('pipe', 'special')] },
       contents: { '/in/a.png': bytes('aaaa') },
     })
-    const ports: CliPorts & { written: Map<string, Uint8Array> } = {
+    const ports: FolderPorts & { written: Map<string, Uint8Array> } = {
       ...base,
       readFile: async (p) => {
         readCalls += 1
@@ -452,7 +452,7 @@ describe('runFolder — bounded memory (staged outputs + size cap)', () => {
       children: { '/in': [entry('big.png', 'file'), entry('ok.png', 'file')] },
       contents: { '/in/big.png': bytes('x'.repeat(5000)), '/in/ok.png': bytes('ok') },
     })
-    const ports: CliPorts & { written: Map<string, Uint8Array> } = {
+    const ports: FolderPorts & { written: Map<string, Uint8Array> } = {
       ...base,
       readFile: async (p) => {
         reads += 1
@@ -474,7 +474,7 @@ describe('runFolder — bounded memory (staged outputs + size cap)', () => {
       children: { '/in': [entry('a.png', 'file')] },
       contents: { '/in/a.png': bytes('aaaa') },
     })
-    const ports: CliPorts & { written: Map<string, Uint8Array> } = {
+    const ports: FolderPorts & { written: Map<string, Uint8Array> } = {
       ...base,
       size: async () => {
         throw new Error('EACCES stat')
@@ -490,7 +490,7 @@ describe('runFolder — bounded memory (staged outputs + size cap)', () => {
       contents: { '/in/a.png': bytes('aaaa') },
       readFail: ['/in/a.png'],
     })
-    const ports: CliPorts & { written: Map<string, Uint8Array> } = {
+    const ports: FolderPorts & { written: Map<string, Uint8Array> } = {
       ...base,
       size: async () => {
         throw new Error('EACCES stat')
