@@ -16,7 +16,9 @@ const here = dirname(fileURLToPath(import.meta.url))
 function flagsInParserSource(): string[] {
   const source = readFileSync(join(here, '../src/args.ts'), 'utf8')
   const found = new Set<string>()
-  for (const match of source.matchAll(/(['"])(--?[a-z][a-z-]*)\1/g)) found.add(match[2] as string)
+  for (const match of source.matchAll(/(['"`])(--?[a-zA-Z0-9][a-zA-Z0-9-]*)\1/g)) {
+    found.add(match[2] as string)
+  }
   return [...found].sort()
 }
 
@@ -56,6 +58,28 @@ describe('cli spec vs parser (drift gate)', () => {
       return parsed.kind === 'usage-error' && /unknown option/.test(parsed.message)
     })
     expect(rejected, `in the spec but unknown to the parser: ${rejected.join(', ')}`).toEqual([])
+  })
+
+  it('every spec flag, given its value kind, parses with the file left as the path', () => {
+    const wrong = specNames.flatMap((name) => {
+      const flag = FLAGS.find((f) => f.names.includes(name))!
+      const values = flag.value.kind === 'enum' ? flag.value.values : [undefined]
+      return values.flatMap((value) => {
+        const sample = value === undefined ? sampleValue(flag.value) : [value]
+        const only = flag.verbs.length === 1 && flag.verbs[0] === 'completion'
+        const parsed = only
+          ? parseArgs(['completion', name, ...sample, 'zsh'])
+          : parseArgs([name, ...sample, 'a.pdf'])
+        const ok =
+          name === '--help' || name === '-h'
+            ? parsed.kind === 'help'
+            : only
+              ? parsed.kind === 'completion'
+              : parsed.kind === 'run' && parsed.file === 'a.pdf'
+        return ok ? [] : [`${name} ${sample.join(' ')}`.trim()]
+      })
+    })
+    expect(wrong, `the parser rejects or misreads: ${wrong.join('; ')}`).toEqual([])
   })
 
   it('every flag the parser accepts is in the spec', () => {
