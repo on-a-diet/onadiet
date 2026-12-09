@@ -40,6 +40,8 @@ export type FlagValue =
   | { readonly kind: 'enum'; readonly values: readonly string[] }
   /** A directory path. */
   | { readonly kind: 'dir' }
+  /** A file path. */
+  | { readonly kind: 'file' }
   /** Comma-separated glob patterns; nothing to complete. */
   | { readonly kind: 'globs' }
 
@@ -149,10 +151,16 @@ export const FLAGS: readonly FlagSpec[] = [
     verbs: SLIM_PLAN,
   },
   {
+    names: ['--output', '-o'],
+    value: { kind: 'file' },
+    description: 'File to write the slimmed output to (one file only)',
+    verbs: SLIM_PLAN,
+  },
+  {
     names: ['--out'],
     value: { kind: 'dir' },
     description: 'Directory to write the slimmed output to',
-    verbs: ['slim'],
+    verbs: SLIM_PLAN,
   },
   {
     names: ['--format'],

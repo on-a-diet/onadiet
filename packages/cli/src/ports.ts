@@ -13,12 +13,14 @@ import {
   mkdir,
   readdir,
   readFile as read,
+  realpath,
   rename,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { basename, dirname, join, resolve } from 'node:path'
 
 /** One entry from a directory listing — enough for the walk to recurse, skip symlinks, and enqueue only
  * regular files (a FIFO/device/socket would block or misbehave on read, so the walk must ignore it). */
@@ -30,7 +32,25 @@ export interface DirEntry {
   readonly isFile: boolean
 }
 
+/** What the existence check needs to know about a path: what it is, how big, and when it last changed. */
+export interface PathStat {
+  readonly isDirectory: boolean
+  readonly size: number
+  /** Last modification time, milliseconds since the epoch. */
+  readonly mtimeMs: number
+}
+
 export interface CliPorts {
+  /** True iff standard input and standard error are both terminals. (`run` also requires `--json` to be off
+   * and `CI` to be unset before it asks a question.) */
+  readonly interactive: boolean
+  /** The process environment `run` may read (today only `CI`); injected so tests control it. */
+  readonly env: Readonly<Record<string, string | undefined>>
+  /** Ask one question on standard error and resolve with the typed line, or `null` on end of input or
+   * Ctrl-C. The question may span lines; it is printed as given. */
+  ask(question: string): Promise<string | null>
+  /** Stat `path` (following symlinks), or `null` when nothing exists there. */
+  stat(path: string): Promise<PathStat | null>
   readFile(path: string): Promise<Uint8Array>
   /** Write `bytes` to `path` atomically (temp file + rename). */
   writeFileAtomic(path: string, bytes: Uint8Array): Promise<void>
@@ -43,6 +63,10 @@ export interface CliPorts {
   /** True iff `path` exists and is itself a symlink (lstat, no follow). Guards the output root against a
    * pre-planted symlink that would redirect writes outside the intended tree. */
   isSymlink(path: string): Promise<boolean>
+  /** Where `path` really is: its nearest existing ancestor resolved through symlinks, then the rest of the path
+   * as given. The input guards compare these as well as the typed paths, so a symlinked parent folder cannot
+   * place an output inside, or around, the input. */
+  realPath(path: string): Promise<string>
   /** List `path`'s immediate entries (names + kind). Used by the recursive folder walk. */
   readDir(path: string): Promise<readonly DirEntry[]>
   /** Create `path` and any missing parents (idempotent) — for the mirrored output tree. */
@@ -59,7 +83,43 @@ export interface CliPorts {
   removeTemp(tempPath: string): Promise<void>
 }
 
+/** True iff the environment says a build server is running this: `CI` set to anything but empty, `false` or
+ * `0`. Nobody is there to answer a question then, even when a terminal is attached. */
+export function runsOnCi(env: CliPorts['env']): boolean {
+  const value = (env.CI ?? '').trim().toLowerCase()
+  return value !== '' && value !== 'false' && value !== '0'
+}
+
+/** Ask one question with readline: the question goes to standard error so standard output stays clean for
+ * the receipt. Resolves `null` when input ends or the person presses Ctrl-C. */
+function askOnTerminal(question: string): Promise<string | null> {
+  return new Promise((resolveAnswer) => {
+    const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: true })
+    let answered = false
+    rl.on('close', () => {
+      if (!answered) resolveAnswer(null)
+    })
+    rl.on('SIGINT', () => rl.close())
+    rl.question(question, (line) => {
+      answered = true
+      rl.close()
+      resolveAnswer(line)
+    })
+  })
+}
+
 export const nodePorts: CliPorts = {
+  interactive: process.stdin.isTTY === true && process.stderr.isTTY === true,
+  env: process.env,
+  ask: askOnTerminal,
+  async stat(path) {
+    try {
+      const s = await stat(path)
+      return { isDirectory: s.isDirectory(), size: s.size, mtimeMs: s.mtimeMs }
+    } catch {
+      return null
+    }
+  },
   async readFile(path) {
     return read(path)
   },
@@ -98,6 +158,20 @@ export const nodePorts: CliPorts = {
       return false // missing → not a symlink
     }
   },
+  async realPath(path) {
+    let head = resolve(path)
+    const tail: string[] = []
+    for (;;) {
+      try {
+        return join(await realpath(head), ...tail)
+      } catch {
+        const parent = dirname(head)
+        if (parent === head) return resolve(path) // nothing on the way exists
+        tail.unshift(basename(head))
+        head = parent
+      }
+    }
+  },
   async readDir(path) {
     const entries = await readdir(path, { withFileTypes: true })
     return entries.map((e) => ({
@@ -127,3 +201,7 @@ export const nodePorts: CliPorts = {
     await rm(tempPath, { force: true }).catch(() => {})
   },
 }
+
+/** The ports folder walking needs: everything except the question and the existence check, which only `run`
+ * uses. */
+export type FolderPorts = Omit<CliPorts, 'interactive' | 'env' | 'ask' | 'stat' | 'realPath'>

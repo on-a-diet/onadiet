@@ -210,7 +210,7 @@ const input = new Uint8Array(await readFile('icon.svg'))
 const result = await svgAdapter.slim(input, { plan: 'balanced' })
 
 if (result.outcome.ok && result.output !== null) {
-  await writeFile('icon.diet.svg', result.output) // never overwrite the original
+  await writeFile('icon-balanced-diet.svg', result.output) // never overwrite the original
   console.log(result.outcome)
 } else if (result.outcome.ok) {
   console.log('nothing to write:', result.outcome.method)

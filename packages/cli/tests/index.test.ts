@@ -27,11 +27,21 @@ function fakePorts(
     writeFail?: readonly string[]
     /** Make staging a slimmed output to disk throw. */
     stageFail?: boolean
+    /** A person is at the terminal (default false: nobody to ask). */
+    interactive?: boolean
+    /** The lines the person types, in order; `null` = end of input / Ctrl-C. Running dry reads as end of input. */
+    answers?: ReadonlyArray<string | null>
+    /** Modification times by path (default: 0). */
+    mtimes?: Record<string, number>
   } = {},
 ): CliPorts & {
   readonly written: Map<string, Uint8Array>
   readonly staged: Map<string, Uint8Array>
+  /** Every question asked, exactly as printed. */
+  readonly asked: string[]
 } {
+  const asked: string[] = []
+  const answers = [...(opts.answers ?? [])]
   const written = new Map<string, Uint8Array>()
   const staged = new Map<string, Uint8Array>() // tempPath → bytes, mirrors on-disk staged slim outputs
   let tempSeq = 0
@@ -48,6 +58,25 @@ function fakePorts(
   return {
     written,
     staged,
+    asked,
+    interactive: opts.interactive ?? false,
+    env: {},
+    ask: async (question) => {
+      asked.push(question)
+      return answers.length > 0 ? (answers.shift() ?? null) : null
+    },
+    stat: async (path) => {
+      const key = norm(path)
+      const file = view()[key] ?? written.get(key)
+      if (file !== undefined) {
+        return { isDirectory: false, size: file.length, mtimeMs: opts.mtimes?.[key] ?? 0 }
+      }
+      const prefix = `${key}/`
+      const isDir =
+        keys().some((k) => k.startsWith(prefix)) ||
+        [...written.keys()].some((k) => k.startsWith(prefix))
+      return isDir ? { isDirectory: true, size: 0, mtimeMs: opts.mtimes?.[key] ?? 0 } : null
+    },
     readFile: async (path) => {
       if (opts.readFail?.includes(norm(path))) throw new Error(`EACCES: ${path}`)
       const found = view()[norm(path)]
@@ -86,6 +115,7 @@ function fakePorts(
       return found.length
     },
     isSymlink: async (path) => symlinks.has(norm(path)),
+    realPath: async (path) => norm(path),
     readDir: async (path) => {
       if (opts.readDirFail?.includes(norm(path))) throw new Error(`EACCES: ${path}`)
       // Count directory walks; once past the threshold, the deferred TOCTOU files become visible.
@@ -185,7 +215,7 @@ describe('diet CLI — file commands', () => {
     expect(ports.written.size).toBe(0)
   })
 
-  it('slims a PDF to *.diet.pdf, smaller, without touching the original', async () => {
+  it('slims a PDF to <name>-<plan>-diet.pdf, smaller, without touching the original', async () => {
     const input = await imagePdf()
     const ports = fakePorts({ 'a.pdf': input })
     const res = await run(
@@ -193,7 +223,7 @@ describe('diet CLI — file commands', () => {
       ports,
     )
     expect(res.code).toBe(0)
-    const out = ports.written.get('a.diet.pdf')
+    const out = ports.written.get('a-crash-diet.pdf')
     expect(out).toBeDefined()
     expect((out as Uint8Array).length).toBeLessThan(input.length)
     expect(ports.written.has('a.pdf')).toBe(false) // original untouched
@@ -314,7 +344,7 @@ describe('diet CLI — file commands', () => {
     const ports = fakePorts({ 'a.pdf': input })
     const res = await run(['a.pdf', '--fast'], ports)
     expect(res.code).toBe(0)
-    const out = ports.written.get('a.diet.pdf')
+    const out = ports.written.get('a-balanced-diet.pdf')
     expect(out).toBeDefined()
     expect((out as Uint8Array).length).toBeLessThan(input.length)
     // --fast skips the size search, so a byte target is contradictory
@@ -369,7 +399,7 @@ describe('diet CLI — file commands', () => {
     expect(ports.written.size).toBe(0)
   })
 
-  it('routes an SVG to the svg adapter and writes .diet.svg (code 0)', async () => {
+  it('routes an SVG to the svg adapter and writes -balanced-diet.svg (code 0)', async () => {
     // Locks selectAdapter → svgAdapter and the outputPath `.svg` fallback (svg isn't a raster format).
     const svg = new TextEncoder().encode(
       '<?xml version="1.0"?><!-- editor --><svg xmlns="http://www.w3.org/2000/svg" width="100" ' +
@@ -378,7 +408,7 @@ describe('diet CLI — file commands', () => {
     const ports = fakePorts({ 'logo.svg': svg })
     const res = await run(['logo.svg', '--plan', 'balanced'], ports)
     expect(res.code).toBe(0)
-    const out = ports.written.get('logo.diet.svg') // .svg preserved — not a raster extension switch
+    const out = ports.written.get('logo-balanced-diet.svg') // .svg preserved — not a raster extension switch
     expect(out).toBeDefined()
     expect(out!.length).toBeLessThan(svg.length)
     expect(new TextDecoder().decode(out!)).toMatch(/<svg[\s>]/)
@@ -441,7 +471,7 @@ describe('diet CLI — folder mode', () => {
       .toBuffer()
   }
 
-  it('slims recognized files into <dir>.diet/, preserves structure, copies unknowns', async () => {
+  it('slims recognized files into <dir>-<plan>-diet/, preserves structure, copies unknowns', async () => {
     const png = await gradientPng()
     const ports = fakePorts({
       'pics/photo.png': png,
@@ -452,10 +482,10 @@ describe('diet CLI — folder mode', () => {
     expect(res.code).toBe(0)
     const written = [...ports.written.keys()]
     expect(written.length).toBeGreaterThan(0)
-    // Default output is the resolved sibling `<dir>.diet/` (absolute, so `diet .` also works).
-    expect(written.every((k) => k.includes('/pics.diet/'))).toBe(true) // all output under the new tree
-    expect(written.some((k) => k.includes('/pics.diet/sub/'))).toBe(true) // subfolder structure kept
-    expect(written.some((k) => k.endsWith('/pics.diet/notes.txt'))).toBe(true) // unknown copied through
+    // Default output is the resolved sibling `<dir>-<plan>-diet/` (absolute, so `diet .` also works).
+    expect(written.every((k) => k.includes('/pics-keto-diet/'))).toBe(true) // all output under the new tree
+    expect(written.some((k) => k.includes('/pics-keto-diet/sub/'))).toBe(true) // subfolder structure kept
+    expect(written.some((k) => k.endsWith('/pics-keto-diet/notes.txt'))).toBe(true) // unknown copied through
     expect(written.every((k) => !k.includes('/pics/'))).toBe(true) // originals (under pics/) untouched
     expect(res.output).toMatch(/slimmed/)
   })
@@ -1101,7 +1131,7 @@ describe('diet CLI — JSON receipts', () => {
       ok: true,
       action: 'slim',
       savedPercent: expect.any(Number),
-      output: 'a.diet.pdf',
+      output: 'a-crash-diet.pdf',
     })
   })
 
@@ -1147,12 +1177,12 @@ describe('diet CLI — image routing', () => {
     expect(ports.written.size).toBe(0)
   })
 
-  it('slims an image keeping its format → a.diet.png, smaller, original untouched', async () => {
+  it('slims an image keeping its format → a-balanced-diet.png, smaller, original untouched', async () => {
     const input = await gradientPng()
     const ports = fakePorts({ 'a.png': input })
     const res = await run(['a.png'], ports)
     expect(res.code).toBe(0)
-    const out = ports.written.get('a.diet.png')
+    const out = ports.written.get('a-balanced-diet.png')
     expect(out).toBeDefined()
     expect((out as Uint8Array).length).toBeLessThan(input.length)
     expect(ports.written.has('a.png')).toBe(false) // original untouched
@@ -1164,14 +1194,14 @@ describe('diet CLI — image routing', () => {
     expect(res.code).toBe(0)
     const written = [...ports.written.keys()]
     expect(written).toHaveLength(1)
-    expect(written[0]).toMatch(/^a\.diet\.(webp|avif)$/)
+    expect(written[0]).toMatch(/^a-balanced-diet\.(webp|avif)$/)
   })
 
-  it('--format webp writes a.diet.webp', async () => {
+  it('--format webp writes a-balanced-diet.webp', async () => {
     const ports = fakePorts({ 'a.png': await gradientPng() })
     const res = await run(['a.png', '--format', 'webp'], ports)
     expect(res.code).toBe(0)
-    expect(ports.written.has('a.diet.webp')).toBe(true)
+    expect(ports.written.has('a-balanced-diet.webp')).toBe(true)
   })
 
   it('rejects a non-PDF, non-image file (code 2)', async () => {

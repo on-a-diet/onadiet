@@ -81,8 +81,9 @@ REPORT   human receipt + --json: input→output, %, per-lever actions, plan, flo
 These are hard invariants — the acceptance bar every run is held to:
 
 1. **Never overwrite the original.** Output is written to a temp file in the destination directory, then
-   atomically renamed into place. The default output is `report.diet.pdf`; overwriting in place requires an
-   explicit opt-in.
+   atomically renamed into place. The default output is `report-balanced-diet.pdf` (the plan is always in the name);
+   overwriting the input is never possible, and an existing output is replaced only on request or by answering
+   the question (see the [CLI guide](./cli.md#output-names-and-existing-outputs)).
 2. **Never write a bigger file.** If the best result is larger than or equal to the input, keep the
    original and say so (`keptOriginal: true`).
 3. **Never silently break a signed PDF.** A digital signature can't survive a re-save, so a signed PDF
@@ -395,7 +396,7 @@ result types live in [`./api-reference.md`](./api-reference.md).
 The binary is `diet` (alias `onadiet`). Everything accepts `--json` for a stable machine-readable object.
 New to the tool? Start with [`./getting-started.md`](./getting-started.md).
 
-- `diet report.pdf --to 5mb` (aliases `--under` / `--goal`) — full pipeline, writes `report.diet.pdf`.
+- `diet report.pdf --to 5mb` (aliases `--under` / `--goal`) — full pipeline, writes `report-balanced-diet.pdf`.
 - `diet report.pdf --plan lowcarb` — a plan without an explicit byte target.
 - `diet weigh report.pdf` — weigh-in and report only, no write.
 - `diet plan report.pdf --to 5mb` — dry-run: what it _would_ do, no write.

@@ -1,6 +1,6 @@
 /**
  * Folder orchestration — the I/O half of v0.3 folder mode. Walks an input tree behind the injected
- * {@link CliPorts}, applies the `--include`/`--exclude` filter, hands each file to an injected `decide`
+ * {@link FolderPorts}, applies the `--include`/`--exclude` filter, hands each file to an injected `decide`
  * callback (which owns the classify + slim logic, so this stays adapter-agnostic + testable), and writes the
  * results into a mirrored output tree. Returns the pure {@link FolderManifest} for the reporter.
  *
@@ -19,7 +19,7 @@ import {
   type FolderFileEntry,
   type FolderManifest,
 } from '@onadiet/core'
-import type { CliPorts, DirEntry } from './ports'
+import type { DirEntry, FolderPorts } from './ports'
 
 const MAX_DEPTH = 64
 const MAX_ENTRIES = 100_000
@@ -54,6 +54,9 @@ export interface FolderOptions {
   /** Cancellation / deadline (`--timeout`): once aborted, remaining files are skipped and in-flight slims
    * stop. The run finishes with an honest manifest (aborted/skipped entries), not a partial write. */
   readonly signal?: AbortSignal
+  /** Resolves true when a file already exists at this absolute output path and must not be replaced: that
+   * file is skipped with a reason instead. Omitted = existing files are replaced. */
+  readonly keepExisting?: (outAbs: string) => Promise<boolean>
 }
 
 /**
@@ -81,7 +84,7 @@ async function mapPool<T, R>(
 
 /** Best-effort staged-temp cleanup: a failure to remove a temp (EPERM/EBUSY/…) must never abort the run, so
  * it's swallowed here in addition to the port's own tolerance. */
-async function removeTempQuietly(ports: CliPorts, tempPath: string): Promise<void> {
+async function removeTempQuietly(ports: FolderPorts, tempPath: string): Promise<void> {
   try {
     await ports.removeTemp(tempPath)
   } catch {
@@ -130,7 +133,7 @@ type PlannedFile =
  * resolution and the actual write happen serially afterwards (see {@link runFolder}).
  */
 async function planFile(
-  ports: CliPorts,
+  ports: FolderPorts,
   opts: FolderOptions,
   decide: DecideFile,
   rel: string,
@@ -259,7 +262,7 @@ interface Walk {
  * could not be listed. Symlinks and special files are skipped; depth and total-entry count are bounded so a
  * hostile tree can't hang or OOM the run.
  */
-async function walkTree(ports: CliPorts, root: string): Promise<Walk> {
+async function walkTree(ports: FolderPorts, root: string): Promise<Walk> {
   const files: string[] = []
   const unreadableDirs: string[] = []
   let visited = 0 // every entry seen (files AND dirs) — bounds an all-directory fan-out, not just files
@@ -291,7 +294,7 @@ async function walkTree(ports: CliPorts, root: string): Promise<Walk> {
  * The sorted regular-file paths under `root`, from the same hardened walk `slim` uses, so `weigh`/`check`
  * see the same tree. An unreadable directory contributes no files here (`slim` additionally reports it).
  */
-export async function listFiles(ports: CliPorts, root: string): Promise<string[]> {
+export async function listFiles(ports: FolderPorts, root: string): Promise<string[]> {
   return (await walkTree(ports, root)).files
 }
 
@@ -312,7 +315,7 @@ export async function listFiles(ports: CliPorts, root: string): Promise<string[]
  * are re-read serially, so peak memory stays ~N regardless of how large the tree is.
  */
 export async function runFolder(
-  ports: CliPorts,
+  ports: FolderPorts,
   opts: FolderOptions,
   decide: DecideFile,
 ): Promise<FolderManifest> {
@@ -344,8 +347,16 @@ export async function runFolder(
     }
     seenOutputs.add(p.outRel)
 
+    const outAbs = join(opts.outputDir, p.outRel)
+    if (opts.keepExisting !== undefined && (await opts.keepExisting(outAbs))) {
+      // Never replace a file the person did not agree to replace (e.g. a format switch landing on a name
+      // that was not in the question): keep it and say so.
+      if (p.source.kind === 'staged') await removeTempQuietly(ports, p.source.tempPath)
+      entries.push({ ...skippedEntry(p), reason: 'already exists (not replaced)' })
+      continue
+    }
+
     if (opts.dryRun !== true) {
-      const outAbs = join(opts.outputDir, p.outRel)
       if (p.source.kind === 'staged') {
         // The slimmed output is already on disk in its destination directory — rename it into place (atomic,
         // no re-write, no mkdirp: stageTemp already created the dir). Clean the temp up if the rename fails.

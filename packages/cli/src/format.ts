@@ -3,6 +3,7 @@
  * `--json` emits a stable object (on stdout) so the CLI is scriptable and agent-safe.
  */
 import { formatBytes, savedPercent } from '@onadiet/core'
+import type { Destination, DestinationOutcome } from './output'
 import type {
   DietPlan,
   FolderCheckReport,
@@ -43,12 +44,33 @@ export function formatWeigh(file: string, weight: Weight, json: boolean): string
   return `${lines.join('\n')}\n`
 }
 
+/** What `plan` says a real run would do about something already at the destination. */
+const OUTCOME_PHRASE: Record<Exclude<DestinationOutcome, 'new'>, string> = {
+  replace: 'replace it',
+  'write-into': 'write into it',
+  ask: 'ask',
+  stop: 'stop',
+}
+
+/** `<path>` plus ` (exists; a real run would <what>)` when something is already there. */
+function destinationText(d: Destination, suffix = ''): string {
+  const note = d.outcome === 'new' ? '' : ` (exists; a real run would ${OUTCOME_PHRASE[d.outcome]})`
+  return `${d.path}${suffix}${note}`
+}
+
+/** The JSON fields a dry run adds for its destination. */
+function destinationJson(opts: { dryRun: boolean; destination?: Destination }): object {
+  return opts.dryRun && opts.destination !== undefined
+    ? { destination: opts.destination.path, exists: opts.destination.outcome !== 'new' }
+    : {}
+}
+
 /** `diet <file>` / `diet plan` — the slim receipt (or the honest non-success). */
 export function formatSlim(
   file: string,
   result: SlimResult,
   outPath: string | null,
-  opts: { json: boolean; dryRun: boolean },
+  opts: { json: boolean; dryRun: boolean; destination?: Destination },
 ): string {
   const { outcome } = result
   if (!outcome.ok) {
@@ -83,6 +105,7 @@ export function formatSlim(
       action: opts.dryRun ? 'plan' : 'slim',
       file,
       output: opts.dryRun ? null : outPath,
+      ...destinationJson(opts),
       inputBytes: outcome.inputBytes,
       outputBytes: outcome.outputBytes,
       savedPercent: saved,
@@ -92,7 +115,11 @@ export function formatSlim(
     })
   }
   const verb = opts.dryRun ? 'would slim' : 'slimmed'
-  const dest = opts.dryRun ? '' : ` → ${outPath}`
+  const dest = opts.dryRun
+    ? opts.destination === undefined
+      ? ''
+      : ` → ${destinationText(opts.destination)}`
+    : ` → ${outPath}`
   return (
     `${verb} ${file}: ${formatBytes(outcome.inputBytes)} → ${formatBytes(outcome.outputBytes)} ` +
     `(${saved}% off, ${outcome.method})${dest}\n` +
@@ -178,12 +205,23 @@ function folderBody(manifest: FolderManifest, totalSuffix: string): string[] {
   ]
 }
 
+/** The folder header's destination: `→ <dir>`, or for a dry run what a real run would write. */
+function dryOrReal(
+  outputDir: string,
+  opts: { dryRun: boolean; destination?: Destination },
+): string {
+  if (!opts.dryRun) return `→ ${outputDir}`
+  return opts.destination === undefined
+    ? '(dry run — no writes)'
+    : `(dry run — no writes; would write ${destinationText(opts.destination, '/')})`
+}
+
 /** `diet <dir>` / `diet plan <dir>` — the folder manifest (per-file lines + totals). */
 export function formatFolder(
   inputDir: string,
   outputDir: string,
   manifest: FolderManifest,
-  opts: { json: boolean; dryRun: boolean },
+  opts: { json: boolean; dryRun: boolean; destination?: Destination },
 ): string {
   const { files, totals } = manifest
   if (opts.json) {
@@ -192,11 +230,12 @@ export function formatFolder(
       action: opts.dryRun ? 'plan' : 'slim',
       input: inputDir,
       output: opts.dryRun ? null : outputDir,
+      ...destinationJson(opts),
       files,
       totals,
     })
   }
-  const dest = opts.dryRun ? '(dry run — no writes)' : `→ ${outputDir}`
+  const dest = dryOrReal(outputDir, opts)
   const header = `${inputDir} ${dest}   ${totals.files} file${totals.files === 1 ? '' : 's'}`
   const suffix = opts.dryRun ? '' : `   ${outputDir}`
   return `${[header, ...folderBody(manifest, suffix)].join('\n')}\n`
@@ -216,7 +255,7 @@ export function formatFolderBudget(
     | { kind: 'fit'; plan: DietPlan; manifest: FolderManifest }
     | { kind: 'overran'; plan: DietPlan; manifest: FolderManifest }
     | { kind: 'infeasible'; manifest: FolderManifest },
-  opts: { json: boolean; dryRun: boolean },
+  opts: { json: boolean; dryRun: boolean; destination?: Destination },
 ): string {
   const { totals } = result.manifest
   const wrote = result.kind !== 'infeasible' && !opts.dryRun // infeasible/dry-run write nothing
@@ -226,6 +265,7 @@ export function formatFolderBudget(
       action: opts.dryRun ? 'plan' : 'slim',
       input: inputDir,
       output: wrote ? outputDir : null,
+      ...destinationJson(opts),
       budget,
       fit: result.kind === 'fit',
       ...(result.kind === 'infeasible' ? {} : { plan: result.plan }),
@@ -250,7 +290,7 @@ export function formatFolderBudget(
       `${totals.failed > 0 ? `; ${totals.failed} file(s) failed to read or write` : ''}\n`
     )
   }
-  const dest = opts.dryRun ? '(dry run — no writes)' : `→ ${outputDir}`
+  const dest = dryOrReal(outputDir, opts)
   const header =
     `${inputDir} ${dest}   fit under ${formatBytes(budget)} at plan ${result.plan}   ` +
     `${totals.files} file${totals.files === 1 ? '' : 's'}`
