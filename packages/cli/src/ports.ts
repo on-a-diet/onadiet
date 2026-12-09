@@ -40,9 +40,11 @@ export interface PathStat {
 }
 
 export interface CliPorts {
-  /** True iff a person can answer a question: standard input and standard error are both terminals. (`run`
-   * also requires `--json` to be off before it asks.) */
+  /** True iff standard input and standard error are both terminals. (`run` also requires `--json` to be off
+   * and `CI` to be unset before it asks a question.) */
   readonly interactive: boolean
+  /** The process environment `run` may read (today only `CI`); injected so tests control it. */
+  readonly env: Readonly<Record<string, string | undefined>>
   /** Ask one question on standard error and resolve with the typed line, or `null` on end of input or
    * Ctrl-C. The question may span lines; it is printed as given. */
   ask(question: string): Promise<string | null>
@@ -76,6 +78,13 @@ export interface CliPorts {
   removeTemp(tempPath: string): Promise<void>
 }
 
+/** True iff the environment says a build server is running this: `CI` set to anything but empty, `false` or
+ * `0`. Nobody is there to answer a question then, even when a terminal is attached. */
+export function runsOnCi(env: CliPorts['env']): boolean {
+  const value = (env.CI ?? '').trim().toLowerCase()
+  return value !== '' && value !== 'false' && value !== '0'
+}
+
 /** Ask one question with readline: the question goes to standard error so standard output stays clean for
  * the receipt. Resolves `null` when input ends or the person presses Ctrl-C. */
 function askOnTerminal(question: string): Promise<string | null> {
@@ -96,6 +105,7 @@ function askOnTerminal(question: string): Promise<string | null> {
 
 export const nodePorts: CliPorts = {
   interactive: process.stdin.isTTY === true && process.stderr.isTTY === true,
+  env: process.env,
   ask: askOnTerminal,
   async stat(path) {
     try {
@@ -175,4 +185,4 @@ export const nodePorts: CliPorts = {
 
 /** The ports folder walking needs: everything except the question and the existence check, which only `run`
  * uses. */
-export type FolderPorts = Omit<CliPorts, 'interactive' | 'ask' | 'stat'>
+export type FolderPorts = Omit<CliPorts, 'interactive' | 'env' | 'ask' | 'stat'>

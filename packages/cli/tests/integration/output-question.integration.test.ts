@@ -7,7 +7,7 @@
  * Without python3 the test skips locally and fails on CI, like the completion tests' shells.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,16 +44,35 @@ interface Step {
   readonly send: string
 }
 
-/** A fresh folder holding `logo.svg` and an existing `logo-balanced-diet.svg`; runs `diet logo.svg` on a pty. */
-function dietOnTerminal(steps: readonly Step[]): {
+/** The environment the CLI sees: this process's, with `CI` removed (a build server never gets the question)
+ * unless the case sets it. */
+function terminalEnv(ci: string | undefined): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  delete env.CI
+  if (ci !== undefined) env.CI = ci
+  return env
+}
+
+interface TerminalRun {
   dir: string
   output: string
   status: number
   timedOut: boolean
-} {
+}
+
+/**
+ * A fresh folder holding `logo.svg`, an existing `logo-balanced-diet.svg`, and a folder `pics/` (one SVG) whose
+ * default output `pics-balanced-diet/` already holds a file; runs `diet <target>` on a pty, with `CI` unset
+ * unless `ci` is given.
+ */
+function dietOnTerminal(steps: readonly Step[], target = 'logo.svg', ci?: string): TerminalRun {
   const dir = mkdtempSync(join(work, 'case-'))
   writeFileSync(join(dir, 'logo.svg'), SVG)
   writeFileSync(join(dir, 'logo-balanced-diet.svg'), OLD)
+  mkdirSync(join(dir, 'pics'))
+  writeFileSync(join(dir, 'pics', 'a.svg'), SVG)
+  mkdirSync(join(dir, 'pics-balanced-diet'))
+  writeFileSync(join(dir, 'pics-balanced-diet', 'a.svg'), OLD)
   const result = spawnSync(
     PYTHON!,
     [
@@ -63,9 +82,9 @@ function dietOnTerminal(steps: readonly Step[]): {
       JSON.stringify(steps),
       process.execPath,
       join(pkg, 'bin/diet.js'),
-      'logo.svg',
+      target,
     ],
-    { encoding: 'utf8', timeout: 90_000 },
+    { encoding: 'utf8', timeout: 90_000, env: terminalEnv(ci) },
   )
   expect(result.stderr).toBe('')
   const parsed = JSON.parse(result.stdout) as { output: string; status: number; timedOut: boolean }
@@ -102,6 +121,7 @@ describe.skipIf(PYTHON === undefined)('the question at a real terminal', () => {
     const run = dietOnTerminal([{ expect: QUESTION, send: 'c\r' }])
     expect(run.timedOut).toBe(false)
     expect(run.status).toBe(4)
+    expect(run.output).toContain('cancelled; nothing written (logo-balanced-diet.svg was kept)')
     expect(read(run.dir, 'logo-balanced-diet.svg')).toBe(OLD)
     expect(existsSync(join(run.dir, 'logo-balanced-diet-2.svg'))).toBe(false)
   })
@@ -110,6 +130,26 @@ describe.skipIf(PYTHON === undefined)('the question at a real terminal', () => {
     const run = dietOnTerminal([{ expect: QUESTION, send: '\x03' }])
     expect(run.timedOut).toBe(false)
     expect(run.status).toBe(4)
+    expect(read(run.dir, 'logo-balanced-diet.svg')).toBe(OLD)
+  })
+
+  it('asks about an existing output folder, once: r writes into it', () => {
+    const run = dietOnTerminal(
+      [{ expect: 'rename the new folder, or cancel? [r/n/C]', send: 'r\r' }],
+      'pics',
+    )
+    expect(run.timedOut).toBe(false)
+    expect(run.output).toMatch(/pics-balanced-diet\/ already exists \(1 file\)\./)
+    expect(run.status).toBe(0)
+    expect(read(run.dir, 'pics-balanced-diet/a.svg')).not.toBe(OLD)
+  })
+
+  it('does not ask when CI is set, even at a terminal: it stops (exit 4) and does not wait', () => {
+    const run = dietOnTerminal([], 'logo.svg', 'true')
+    expect(run.timedOut).toBe(false)
+    expect(run.status).toBe(4)
+    expect(run.output).not.toContain('[r/n/C]')
+    expect(run.output).toContain('already exists. Run diet at a terminal to choose')
     expect(read(run.dir, 'logo-balanced-diet.svg')).toBe(OLD)
   })
 })

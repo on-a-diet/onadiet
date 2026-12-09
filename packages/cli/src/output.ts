@@ -1,32 +1,62 @@
 /**
- * What to do when a run's output already exists. The default output (a name the tool chose) never replaces a
- * file or folder silently: `--if-exists` answers up front, a person at a terminal is asked, and anyone else
- * gets a stop. A destination the user named (`-o`, `--out`) is replaced without asking. All I/O goes through
- * the injected ports, so every path below is a unit test with fakes.
+ * What to do when a run's output already exists. A name the tool chose (the default, or a file inside `--out`)
+ * is never replaced silently: a person at a terminal is asked, anyone else (a script, an agent, `--json`, a
+ * build server with `CI` set) gets a stop and a message naming what to do. Only `-o <file>` replaces without
+ * asking, because the user typed that exact file. All I/O goes through the injected ports, so every branch is
+ * a unit test with fakes.
  *
- *   resolveOutput(path)
- *     ├── nothing there ───────────────► write
- *     ├── you named it ────────────────► write (replace)
- *     ├── --if-exists replace ─────────► write (replace)
- *     ├── --if-exists rename ──────────► write the first free  name-2, name-3, …
- *     ├── --if-exists stop ────────────► stop
- *     ├── a person can answer ─────────► ask: r replace │ n new name │ c / Enter / Ctrl-C cancel
- *     └── no one to ask ───────────────► stop
+ *   resolveOutput(request)
+ *     ├── nothing clashes ─────────────► write
+ *     ├── no one can answer ───────────► stop  (exit 4)
+ *     └── a person can answer ─────────► ask: r replace │ n new name │ c / Enter / Ctrl-C cancel
+ *
+ *   what clashes:  file ............... the output file exists
+ *                  default folder ..... the output folder exists (written into on `r`)
+ *                  --out folder ....... files with the same relative path as ones diet would write
  */
-import { resolve, sep, dirname, join, basename } from 'node:path'
-import { formatBytes } from '@onadiet/core'
+import { join, sep, dirname, basename } from 'node:path'
+import { formatBytes, includeExclude } from '@onadiet/core'
+import { fileOutputProblem, folderOutputProblem } from './guards'
 import { listFiles } from './folder'
 import { formatWhen, numbered } from './names'
-import type { CliPorts, PathStat } from './ports'
-import type { IfExists } from './spec'
+import type { CliPorts } from './ports'
+
+/** The `reason` carried by `--json` when an existing output stops (or cancels) the run. */
+export const OUTPUT_EXISTS = 'OUTPUT_EXISTS' as const
+
+/** What a real run would do about the destination, for `plan` (the phrase is rendered in format.ts). */
+export type DestinationOutcome =
+  /** Nothing there yet. */
+  | 'new'
+  /** `-o` names a file that exists: replaced without asking. */
+  | 'replace'
+  /** `--out` names a folder that exists, with no same-named file in the way: written into. */
+  | 'write-into'
+  /** Something is in the way and a person could be asked. */
+  | 'ask'
+  /** Something is in the way and no one can be asked. */
+  | 'stop'
+
+/** Where a dry run says a real run would write, and what it would do about what is there. */
+export interface Destination {
+  readonly path: string
+  readonly outcome: DestinationOutcome
+}
 
 export type Resolution =
-  /** Write to `path` (replacing what is there when it exists). */
-  | { readonly kind: 'write'; readonly path: string }
-  /** Nothing was written: the output exists and nothing allowed replacing or renaming it. */
+  /** Write to `path`; `replaceExisting` is true when the person agreed to replace same-named files in it. */
+  | { readonly kind: 'write'; readonly path: string; readonly replaceExisting: boolean }
+  /** Nothing was written: the output exists and no one could be asked. */
   | { readonly kind: 'stop'; readonly path: string; readonly message: string }
   /** The person cancelled the question. */
-  | { readonly kind: 'cancel'; readonly path: string }
+  | { readonly kind: 'cancel' }
+
+/** The kind of output, which decides what counts as a clash. */
+export type OutputTarget =
+  | { readonly kind: 'file' }
+  | { readonly kind: 'folder' }
+  /** A folder the user named (`--out`); `clashes` are the relative paths already there (see {@link findClashes}). */
+  | { readonly kind: 'named-folder'; readonly clashes: readonly string[] }
 
 export interface OutputRequest {
   readonly ports: CliPorts
@@ -34,11 +64,8 @@ export interface OutputRequest {
   readonly input: string
   /** The planned output path. */
   readonly path: string
-  readonly folder: boolean
-  /** The user named this destination (`-o` or `--out`), so an existing file is replaced without asking. */
-  readonly explicit: boolean
-  readonly ifExists: IfExists | undefined
-  /** A person can answer: the ports are interactive and `--json` is off. */
+  readonly target: OutputTarget
+  /** A person can answer: an interactive terminal, `--json` off, `CI` unset. */
   readonly canAsk: boolean
   /** The time the question reports against; injectable for tests. */
   readonly now?: number
@@ -52,31 +79,77 @@ export async function firstFree(ports: CliPorts, path: string, folder: boolean):
   }
 }
 
+/**
+ * The files diet would write into `outDir` (same relative path as an input file that passes the filters) that
+ * already exist there. Predicted from the input names before slimming; a format switch that lands on another
+ * existing name is handled at write time.
+ */
+export async function findClashes(
+  ports: CliPorts,
+  inputDir: string,
+  outDir: string,
+  include: readonly string[] | undefined,
+  exclude: readonly string[] | undefined,
+): Promise<readonly string[]> {
+  if ((await ports.stat(outDir)) === null) return []
+  const clashes: string[] = []
+  for (const rel of await listFiles(ports, inputDir)) {
+    if (!includeExclude(rel, include, exclude)) continue
+    if ((await ports.stat(join(outDir, rel))) !== null) clashes.push(rel)
+  }
+  return clashes
+}
+
+const SHOWN_NAMES = 3
+
+/** `a.svg, b.svg, c.svg and 2 more` */
+function nameList(names: readonly string[]): string {
+  const shown = names.slice(0, SHOWN_NAMES).join(', ')
+  const more = names.length - SHOWN_NAMES
+  return more > 0 ? `${shown} and ${more} more` : shown
+}
+
 /** The message printed (and sent as `error` in JSON) when an existing output stops the run. */
-export function existsMessage(path: string, folder: boolean, ifExists?: IfExists): string {
-  const name = folder ? `${path}/` : path
-  if (ifExists === 'stop') return `${name} already exists (--if-exists stop); nothing written.`
-  return folder
-    ? `${name} already exists. Add --if-exists replace or --if-exists rename.`
-    : `${name} already exists. Add --if-exists replace or --if-exists rename, or -o <file> to choose a name.`
+export function stopMessage(req: OutputRequest): string {
+  const { path, target } = req
+  switch (target.kind) {
+    case 'file':
+      return `${path} already exists. Run diet at a terminal to choose, or pass -o <file> to name the output.`
+    case 'folder':
+      return `${path}/ already exists. Remove it, or choose another folder with --out.`
+    case 'named-folder': {
+      const n = target.clashes.length
+      return (
+        `${path} already has ${n} ${n === 1 ? 'file' : 'files'} with the same ${n === 1 ? 'name' : 'names'} as ` +
+        `${n === 1 ? 'a file' : 'files'} diet would write (${nameList(target.clashes)}). ` +
+        'Remove them, or choose another folder with --out.'
+      )
+    }
+  }
+}
+
+/** True when something is in the way of this output. */
+async function inTheWay(req: OutputRequest): Promise<boolean> {
+  if (req.target.kind === 'named-folder') return req.target.clashes.length > 0
+  return (await req.ports.stat(req.path)) !== null
 }
 
 export async function resolveOutput(req: OutputRequest): Promise<Resolution> {
-  const { ports, path, folder } = req
-  const existing = await ports.stat(path)
-  if (existing === null || req.explicit) return { kind: 'write', path }
-  switch (req.ifExists) {
-    case 'replace':
-      return { kind: 'write', path }
-    case 'rename':
-      return { kind: 'write', path: await firstFree(ports, path, folder) }
-    case 'stop':
-      return { kind: 'stop', path, message: existsMessage(path, folder, 'stop') }
-    case undefined:
-      break
-  }
-  if (!req.canAsk) return { kind: 'stop', path, message: existsMessage(path, folder) }
-  return askAboutExisting(req, existing)
+  if (!(await inTheWay(req))) return { kind: 'write', path: req.path, replaceExisting: false }
+  if (!req.canAsk) return { kind: 'stop', path: req.path, message: stopMessage(req) }
+  return askAboutExisting(req)
+}
+
+/** What a real run would do about the destination, for `plan`. Writes nothing, asks nothing. */
+export async function outcomeFor(req: OutputRequest): Promise<DestinationOutcome> {
+  if ((await req.ports.stat(req.path)) === null) return 'new'
+  if (!(await inTheWay(req))) return 'write-into'
+  return req.canAsk ? 'ask' : 'stop'
+}
+
+/** What `-o <file>` does: it replaces an existing file without asking. */
+export async function namedFileOutcome(ports: CliPorts, path: string): Promise<DestinationOutcome> {
+  return (await ports.stat(path)) === null ? 'new' : 'replace'
 }
 
 type Answer = 'replace' | 'rename' | 'cancel'
@@ -99,26 +172,48 @@ function parseAnswer(line: string): Answer | null {
   }
 }
 
-async function askAboutExisting(req: OutputRequest, existing: PathStat): Promise<Resolution> {
-  const { ports, path, folder } = req
+async function askAboutExisting(req: OutputRequest): Promise<Resolution> {
+  const { ports, path, target } = req
   const now = req.now ?? Date.now()
-  const head = folder
-    ? `${path}/ already exists${await folderCount(ports, path)}.`
-    : `${path} already exists (${formatBytes(existing.size)}, ${formatWhen(existing.mtimeMs, now)}).`
-  const choice = folder
-    ? 'Write into it (replacing files with the same names), rename the new folder, or cancel? [r/n/C] '
-    : 'Replace it, rename the new file, or cancel? [r/n/C] '
+  const folder = target.kind !== 'file'
+  let question: string
+  switch (target.kind) {
+    case 'file': {
+      const existing = await ports.stat(path)
+      const what =
+        existing === null
+          ? ''
+          : ` (${formatBytes(existing.size)}, ${formatWhen(existing.mtimeMs, now)})`
+      question = `${path} already exists${what}.\nReplace it, rename the new file, or cancel? [r/n/C] `
+      break
+    }
+    case 'folder':
+      question =
+        `${path}/ already exists${await folderCount(ports, path)}.\n` +
+        'Write into it (replacing files with the same names), rename the new folder, or cancel? [r/n/C] '
+      break
+    case 'named-folder': {
+      const n = target.clashes.length
+      question =
+        `${path} already has ${n} ${n === 1 ? 'file' : 'files'} with the same ${n === 1 ? 'name' : 'names'} as ` +
+        `${n === 1 ? 'a file' : 'files'} diet would write (${nameList(target.clashes)}). ` +
+        'Replace them, write to a new folder, or cancel? [r/n/C] '
+      break
+    }
+  }
 
   let prefix = ''
   for (;;) {
-    const line = await ports.ask(`${prefix}${head}\n${choice}`)
-    if (line === null) return { kind: 'cancel', path }
+    const line = await ports.ask(`${prefix}${question}`)
+    if (line === null) return { kind: 'cancel' }
     const answer = parseAnswer(line)
-    if (answer === 'replace') return { kind: 'write', path }
-    if (answer === 'cancel') return { kind: 'cancel', path }
+    if (answer === 'replace') return { kind: 'write', path, replaceExisting: true }
+    if (answer === 'cancel') return { kind: 'cancel' }
     if (answer === 'rename') {
       const chosen = await askNewName(req, await firstFree(ports, path, folder))
-      return chosen === null ? { kind: 'cancel', path } : { kind: 'write', path: chosen }
+      return chosen === null
+        ? { kind: 'cancel' }
+        : { kind: 'write', path: chosen, replaceExisting: false }
     }
     prefix = 'Please answer r (replace), n (rename) or c (cancel).\n'
   }
@@ -136,12 +231,12 @@ async function folderCount(ports: CliPorts, path: string): Promise<string> {
 
 /**
  * `New name [<suggestion>]:` — Enter takes the suggestion; a typed name is relative to the output's folder
- * unless it contains a path separator. Asks again when the name exists or is the input. `null` = cancelled
- * (end of input or Ctrl-C).
+ * unless it contains a path separator. Asks again when the name exists or the input would be at risk. `null`
+ * = cancelled (end of input or Ctrl-C).
  */
 async function askNewName(req: OutputRequest, suggestion: string): Promise<string | null> {
-  const { ports, path, folder } = req
-  const inputAbs = resolve(req.input)
+  const { ports, path, input } = req
+  const folder = req.target.kind !== 'file'
   let prefix = ''
   for (;;) {
     const line = await ports.ask(`${prefix}New name [${basename(suggestion)}]: `)
@@ -153,28 +248,15 @@ async function askNewName(req: OutputRequest, suggestion: string): Promise<strin
         : typed.includes('/') || typed.includes(sep)
           ? typed
           : join(dirname(path), typed)
-    const abs = resolve(candidate)
-    if (abs === inputAbs || (folder && abs.startsWith(inputAbs + sep))) {
-      prefix = `${typed} is the input${folder ? ' (or inside it)' : ''}; choose another name.\n`
+    const problem = folder
+      ? await folderOutputProblem(ports, input, candidate)
+      : await fileOutputProblem(ports, input, candidate)
+    if (problem !== null) {
+      prefix = `${problem}. Choose another name.\n`
     } else if ((await ports.stat(candidate)) !== null) {
       prefix = `${typed} already exists; choose another name.\n`
     } else {
       return candidate
     }
   }
-}
-
-/**
- * What a real run would do about an existing output, for `plan`: `null` when nothing exists, else the phrase
- * in `(exists; a real run would …)`. Writes nothing and asks nothing.
- */
-export async function wouldDo(req: OutputRequest): Promise<string | null> {
-  const { ports, path, folder } = req
-  if ((await ports.stat(path)) === null) return null
-  if (req.explicit || req.ifExists === 'replace') {
-    return folder ? 'write into it' : 'replace it'
-  }
-  if (req.ifExists === 'rename') return `write ${basename(await firstFree(ports, path, folder))}`
-  if (req.ifExists === 'stop' || !req.canAsk) return 'stop'
-  return 'ask'
 }

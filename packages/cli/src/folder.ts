@@ -54,6 +54,9 @@ export interface FolderOptions {
   /** Cancellation / deadline (`--timeout`): once aborted, remaining files are skipped and in-flight slims
    * stop. The run finishes with an honest manifest (aborted/skipped entries), not a partial write. */
   readonly signal?: AbortSignal
+  /** Resolves true when a file already exists at this absolute output path and must not be replaced: that
+   * file is skipped with a reason instead. Omitted = existing files are replaced. */
+  readonly keepExisting?: (outAbs: string) => Promise<boolean>
 }
 
 /**
@@ -344,8 +347,16 @@ export async function runFolder(
     }
     seenOutputs.add(p.outRel)
 
+    const outAbs = join(opts.outputDir, p.outRel)
+    if (opts.keepExisting !== undefined && (await opts.keepExisting(outAbs))) {
+      // Never replace a file the person did not agree to replace (e.g. a format switch landing on a name
+      // that was not in the question): keep it and say so.
+      if (p.source.kind === 'staged') await removeTempQuietly(ports, p.source.tempPath)
+      entries.push({ ...skippedEntry(p), reason: 'already exists (not replaced)' })
+      continue
+    }
+
     if (opts.dryRun !== true) {
-      const outAbs = join(opts.outputDir, p.outRel)
       if (p.source.kind === 'staged') {
         // The slimmed output is already on disk in its destination directory — rename it into place (atomic,
         // no re-write, no mkdirp: stageTemp already created the dir). Clean the temp up if the rename fails.

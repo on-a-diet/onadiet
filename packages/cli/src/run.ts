@@ -4,7 +4,7 @@
  * supplies {@link nodePorts}. The exit codes are the ones listed in docs/guide/cli.md.
  */
 import { availableParallelism } from 'node:os'
-import { extname, join, resolve, sep } from 'node:path'
+import { extname, join } from 'node:path'
 import {
   DIET_PLANS,
   OnadietError,
@@ -24,9 +24,20 @@ import { imageAdapter, sniffImageFormat, extensionFor } from '@onadiet/image'
 import { svgAdapter } from '@onadiet/svg'
 import { completionScript } from './completion'
 import { parseArgs, type Options, type RunCommand } from './args'
-import { BUDGET_LABEL, defaultFilePath, defaultFolderPath, inFolderPath } from './names'
-import { resolveOutput, wouldDo, type OutputRequest } from './output'
-import type { CliPorts } from './ports'
+import { createDeadline, type Deadline } from './deadline'
+import { fileOutputProblem, folderOutputProblem } from './guards'
+import { defaultFilePath, defaultFolderPath, inFolderPath } from './names'
+import {
+  OUTPUT_EXISTS,
+  findClashes,
+  namedFileOutcome,
+  outcomeFor,
+  resolveOutput,
+  type Destination,
+  type OutputRequest,
+  type OutputTarget,
+} from './output'
+import { runsOnCi, type CliPorts } from './ports'
 import { runFolder, listFiles, type DecideFile, type FolderOptions } from './folder'
 import {
   formatCheck,
@@ -36,7 +47,6 @@ import {
   formatFolderCheck,
   formatFolderWeigh,
   formatSlim,
-  type Destination,
   formatWeigh,
 } from './format'
 
@@ -102,11 +112,13 @@ async function runCommand(
   command: RunCommand,
   file: string,
   options: Options,
-  ports: CliPorts,
+  livePorts: CliPorts,
 ): Promise<RunResult> {
-  // One deadline signal for the whole run (`--timeout`), shared across every file/pass so it's a real wall
-  // clock, not a per-file reset.
-  const signal = timeoutSignal(options)
+  // One deadline for the whole run (`--timeout`), shared across every file/pass so it is a real clock, not a
+  // per-file reset. It measures work: the clock is paused while a question waits for a person.
+  const deadline = createDeadline(options.timeoutMs)
+  const signal = deadline.signal
+  const ports = pausingWhileAsking(livePorts, deadline)
 
   // Folder mode: a directory input fans the per-file adapters out over a mirrored output tree (v0.3).
   if (await ports.isDirectory(file)) {
@@ -219,50 +231,41 @@ async function runCommand(
 
   // The output extension follows the ACTUAL output bytes — a format-switch (png → webp) changes it.
   const ext = outputExtension(file, result.output)
-  const explicit = options.output !== undefined || options.out !== undefined
+  const named = options.output !== undefined // `-o`: the user typed this exact file, so it is replaced
   const planned =
     options.output ??
     (options.out !== undefined
       ? inFolderPath(file, options.out, ext)
       : defaultFilePath(file, options.plan, ext))
+  // Never write over the original, or into a folder that holds it. Dry runs refuse the same way.
+  const problem = await fileOutputProblem(ports, file, planned)
+  if (problem !== null) return refused(problem, options.json)
   const outputRequest: OutputRequest = {
     ports,
     input: file,
     path: planned,
-    folder: false,
-    explicit,
-    ifExists: options.ifExists,
+    target: { kind: 'file' },
     canAsk: canAsk(ports, options),
   }
   if (dryRun) {
     // plan never writes or asks: it shows the name a real run would use, and what it would do if it exists.
-    const destination: Destination = { path: planned, exists: await wouldDo(outputRequest) }
+    const outcome = named ? await namedFileOutcome(ports, planned) : await outcomeFor(outputRequest)
+    const destination: Destination = { path: planned, outcome }
     return {
       code: 0,
       output: formatSlim(file, result, null, { json: options.json, dryRun, destination }),
     }
   }
-  // Never write over the original. String compare catches the obvious case; sameFile catches symlinks, a
-  // case-insensitive filesystem, and Unicode-normalization differences a string compare would miss.
-  if (await isInput(ports, file, planned)) return refuseOriginal(options.json)
-  const resolution = await resolveOutput(outputRequest)
-  if (resolution.kind === 'cancel') {
-    return {
-      code: 4,
-      output: err(`cancelled; nothing written (${planned} was kept)`, options.json),
+  let outPath = planned
+  if (!named) {
+    const settled = await settle(outputRequest, `${planned} was kept`, options.json)
+    if (settled.kind === 'refused') return settled.result
+    outPath = settled.path
+    if (outPath !== planned) {
+      const renamedProblem = await fileOutputProblem(ports, file, outPath)
+      if (renamedProblem !== null) return refused(renamedProblem, options.json)
     }
   }
-  if (resolution.kind === 'stop') {
-    return {
-      code: 4,
-      output: err(resolution.message, options.json, {
-        reason: 'OUTPUT_EXISTS',
-        output: resolution.path,
-      }),
-    }
-  }
-  const outPath = resolution.path
-  if (await isInput(ports, file, outPath)) return refuseOriginal(options.json)
   try {
     await ports.writeFileAtomic(outPath, result.output)
   } catch {
@@ -274,23 +277,58 @@ async function runCommand(
   }
 }
 
-/** A person can answer a question: an interactive terminal and no `--json`. */
-function canAsk(ports: CliPorts, options: Options): boolean {
-  return ports.interactive && !options.json
+/** A refusal to write (exit 4: an unsafe or unanswered output). */
+function refused(message: string, json: boolean): RunResult {
+  return { code: 4, output: err(message, json) }
 }
 
-async function isInput(ports: CliPorts, file: string, outPath: string): Promise<boolean> {
-  return resolve(outPath) === resolve(file) || (await ports.sameFile(file, outPath))
-}
-
-function refuseOriginal(json: boolean): RunResult {
-  return {
-    code: 4,
-    output: err(
-      'refusing to overwrite the original: onadiet never writes over its input (pick another -o or --out)',
-      json,
-    ),
+/** Resolve an existing output; a stop or a cancel becomes the finished result (exit 4, nothing written). */
+async function settle(
+  req: OutputRequest,
+  kept: string,
+  json: boolean,
+): Promise<
+  | { readonly kind: 'write'; readonly path: string; readonly replaceExisting: boolean }
+  | { readonly kind: 'refused'; readonly result: RunResult }
+> {
+  const resolution = await resolveOutput(req)
+  switch (resolution.kind) {
+    case 'write':
+      return resolution
+    case 'cancel':
+      return { kind: 'refused', result: refused(`cancelled; nothing written (${kept})`, json) }
+    case 'stop':
+      return {
+        kind: 'refused',
+        result: {
+          code: 4,
+          output: err(resolution.message, json, {
+            reason: OUTPUT_EXISTS,
+            output: resolution.path,
+          }),
+        },
+      }
   }
+}
+
+/** The ports with `ask` pausing the deadline, so the time a person takes to answer is not work. */
+function pausingWhileAsking(ports: CliPorts, deadline: Deadline): CliPorts {
+  return {
+    ...ports,
+    ask: async (question) => {
+      deadline.pause()
+      try {
+        return await ports.ask(question)
+      } finally {
+        deadline.resume()
+      }
+    },
+  }
+}
+
+/** A person can answer a question: an interactive terminal, no `--json`, and no `CI` in the environment. */
+function canAsk(ports: CliPorts, options: Options): boolean {
+  return ports.interactive && !options.json && !runsOnCi(ports.env)
 }
 
 /**
@@ -330,79 +368,14 @@ async function runFolderMode(
   }
 
   const dryRun = command === 'plan'
-  // Default output is a SIBLING of the input that names the plan, resolved first so `diet .` names a real
-  // sibling, not an in-tree path. `--to-total` picks its plan after the name is settled, so it is named
-  // `total` instead.
-  const plannedDir =
-    options.out ??
-    defaultFolderPath(dir, options.toTotal !== undefined ? BUDGET_LABEL : options.plan)
-  let outputDir = plannedDir
-  const inAbs = resolve(dir)
-  const outAbs = resolve(outputDir)
-  if (!dryRun) {
-    // A pre-planted symlink at the output root would redirect every write outside the intended tree.
-    if (await ports.isSymlink(outAbs)) {
-      return {
-        code: 4,
-        output: err(`the output folder must not be a symlink ("${outputDir}")`, options.json),
-      }
-    }
-    // The output tree must live OUTSIDE the input tree, or the walk would re-ingest its own output / clobber
-    // originals. `sameFile` (dev+inode) catches a case-insensitive or Unicode-normalized alias a string
-    // compare would miss (e.g. `pics` vs `PICS` on macOS).
-    if (
-      outAbs === inAbs ||
-      outAbs.startsWith(inAbs + sep) ||
-      (await ports.sameFile(inAbs, outAbs))
-    ) {
-      return {
-        code: 4,
-        output: err(
-          `the output folder must be separate from the input, not inside it ("${outputDir}")`,
-          options.json,
-        ),
-      }
-    }
-  }
-
-  // An existing output folder: --out and --if-exists replace write into it, --if-exists rename takes the
-  // first free -N, a person is asked once (before any slimming), anyone else stops. A dry run never asks.
-  const folderRequest: OutputRequest = {
-    ports,
-    input: dir,
-    path: plannedDir,
-    folder: true,
-    explicit: options.out !== undefined,
-    ifExists: options.ifExists,
-    canAsk: canAsk(ports, options),
-  }
-  let destination: Destination | undefined
-  if (dryRun) {
-    destination = { path: plannedDir, exists: await wouldDo(folderRequest) }
-  } else {
-    const resolution = await resolveOutput(folderRequest)
-    if (resolution.kind === 'cancel') {
-      return {
-        code: 4,
-        output: err(`cancelled; nothing written (${plannedDir}/ was kept)`, options.json),
-      }
-    }
-    if (resolution.kind === 'stop') {
-      return {
-        code: 4,
-        output: err(resolution.message, options.json, {
-          reason: 'OUTPUT_EXISTS',
-          output: resolution.path,
-        }),
-      }
-    }
-    outputDir = resolution.path
-  }
+  // Where the output goes (and what to do if something is there) is settled by `settleFolder`: at once for a
+  // per-file run, but only after the plan sweep for `--to-total`, whose folder is named after the chosen plan.
+  const settleFor = (plan: DietPlan): Promise<FolderSettled> =>
+    settleFolder(dir, plan, options, ports, dryRun)
 
   // Shared runFolder config for this run (the plan/target vary; the walk + write config doesn't).
   const baseFolderOpts = {
     inputDir: dir,
-    outputDir,
     copyUnknown: options.copyUnknown,
     concurrency: options.concurrency ?? defaultConcurrency(),
     ...(options.include !== undefined ? { include: options.include } : {}),
@@ -413,25 +386,42 @@ async function runFolderMode(
 
   // --to-total: the whole-folder budget (uniform quality) — sweep plans for the gentlest that fits.
   if (options.toTotal !== undefined) {
+    // A named folder that can never be used fails before the sweeps; the final path is checked again after.
+    if (options.out !== undefined) {
+      const problem = await folderOutputProblem(ports, dir, options.out)
+      if (problem !== null) return refused(problem, options.json)
+    }
     return runFolderBudget(
       dir,
-      outputDir,
       options.toTotal,
       options,
       ports,
       baseFolderOpts,
       dryRun,
-      destination,
+      settleFor,
       signal,
     )
   }
+
+  const settled = await settleFor(options.plan)
+  if (settled.kind === 'refused') return settled.result
+  const { outputDir, destination, keepExisting } = settled
 
   // Per-file run: `--to-each` sets each file's byte target (reusing the adapter's dual-constraint search);
   // without it, files slim by `--plan` alone.
   const decide = makeDecide(requestFor(options.plan, options, options.toEach, signal, true))
   let manifest
   try {
-    manifest = await runFolder(ports, { ...baseFolderOpts, dryRun }, decide)
+    manifest = await runFolder(
+      ports,
+      {
+        ...baseFolderOpts,
+        outputDir,
+        dryRun,
+        ...(keepExisting !== undefined ? { keepExisting } : {}),
+      },
+      decide,
+    )
   } catch (error) {
     return { code: 2, output: err(`folder run failed: ${messageOf(error)}`, options.json) }
   }
@@ -445,6 +435,70 @@ async function runFolderMode(
       dryRun,
       ...(destination !== undefined ? { destination } : {}),
     }),
+  }
+}
+
+/** Where a folder run writes: the folder, what `plan` reports about it, and which existing files to keep. */
+type FolderSettled =
+  | {
+      readonly kind: 'ready'
+      readonly outputDir: string
+      readonly destination?: Destination
+      readonly keepExisting?: (outAbs: string) => Promise<boolean>
+    }
+  | { readonly kind: 'refused'; readonly result: RunResult }
+
+/**
+ * Settle the output folder for `plan`: the default sibling `<dir>-<plan>-diet` (resolved first so `diet .`
+ * names a real sibling) or `--out`. Refuses a folder that is unsafe (a symlink, inside or around the input),
+ * then handles what is already there: a dry run only reports it, a real run asks or stops. Files already in a
+ * folder the person did not agree to replace are kept, never replaced silently.
+ */
+async function settleFolder(
+  dir: string,
+  plan: DietPlan,
+  options: Options,
+  ports: CliPorts,
+  dryRun: boolean,
+): Promise<FolderSettled> {
+  const planned = options.out ?? defaultFolderPath(dir, plan)
+  const problem = await folderOutputProblem(ports, dir, planned)
+  if (problem !== null) return { kind: 'refused', result: refused(problem, options.json) }
+  const target: OutputTarget =
+    options.out !== undefined
+      ? {
+          kind: 'named-folder',
+          clashes: await findClashes(ports, dir, planned, options.include, options.exclude),
+        }
+      : { kind: 'folder' }
+  const request: OutputRequest = {
+    ports,
+    input: dir,
+    path: planned,
+    target,
+    canAsk: canAsk(ports, options),
+  }
+  const exists = async (outAbs: string): Promise<boolean> => (await ports.stat(outAbs)) !== null
+  if (dryRun) {
+    const outcome = await outcomeFor(request)
+    return {
+      kind: 'ready',
+      outputDir: planned,
+      destination: { path: planned, outcome },
+      ...(outcome === 'write-into' ? { keepExisting: exists } : {}),
+    }
+  }
+  const resolved = await settle(request, `${planned}/ was kept`, options.json)
+  if (resolved.kind === 'refused') return resolved
+  if (resolved.path !== planned) {
+    const renamed = await folderOutputProblem(ports, dir, resolved.path)
+    if (renamed !== null) return { kind: 'refused', result: refused(renamed, options.json) }
+  }
+  const existed = (await ports.stat(resolved.path)) !== null
+  return {
+    kind: 'ready',
+    outputDir: resolved.path,
+    ...(existed && !resolved.replaceExisting ? { keepExisting: exists } : {}),
   }
 }
 
@@ -469,12 +523,6 @@ function requestFor(
     ...(options.fast ? { fast: true } : {}),
     ...(serialFormats ? { serialFormats: true } : {}),
   }
-}
-
-/** A deadline signal from `--timeout <ms>` (via the standard `AbortSignal.timeout`), or none. Created once per
- * run so every file/pass shares the same deadline. */
-function timeoutSignal(options: Options): AbortSignal | undefined {
-  return options.timeoutMs !== undefined ? AbortSignal.timeout(options.timeoutMs) : undefined
 }
 
 /** The folder `decide` callback for a fixed request: classify by content, slim, map to a folder outcome. */
@@ -536,16 +584,14 @@ export const PLANS_GENTLEST_FIRST: readonly DietPlan[] = [...DIET_PLANS].sort(
  */
 async function runFolderBudget(
   dir: string,
-  outputDir: string,
   budget: number,
   options: Options,
   ports: CliPorts,
-  baseFolderOpts: Omit<FolderOptions, 'dryRun'>,
+  baseFolderOpts: Omit<FolderOptions, 'dryRun' | 'outputDir'>,
   dryRun: boolean,
-  destination: Destination | undefined,
+  settleFor: (plan: DietPlan) => Promise<FolderSettled>,
   signal?: AbortSignal,
 ): Promise<RunResult> {
-  const dry = { dryRun, ...(destination !== undefined ? { destination } : {}) }
   let smallest: FolderManifest | undefined // the most-aggressive result so far (for an honest refusal)
   let winner: { plan: DietPlan; manifest: FolderManifest } | undefined
   // Defense-in-depth: the budget sweep must run the FULL per-plan search — the nominal-only fast path would
@@ -559,7 +605,8 @@ async function runFolderBudget(
       // so the FIRST that fits is the gentlest (= highest quality) that fits — no monotonicity assumption.
       const m = await runFolder(
         ports,
-        { ...baseFolderOpts, dryRun: true },
+        // A dry run writes nothing, so its output folder is never touched (the real one is not known yet).
+        { ...baseFolderOpts, outputDir: dir, dryRun: true },
         makeDecide(requestFor(plan, searchOptions, undefined, signal, true)),
       )
       if (m.totals.outputBytes <= budget) {
@@ -579,21 +626,33 @@ async function runFolderBudget(
       // Even the most aggressive plan overflows — the un-slimmable/floor-bound bytes exceed the budget.
       return {
         code: 1,
+        // Nothing fits, so nothing is written and nothing is asked: the folder is never settled.
         output: formatFolderBudget(
           dir,
-          outputDir,
+          options.out ?? dir,
           budget,
           { kind: 'infeasible', manifest: smallest! },
-          { json: options.json, ...dry },
+          { json: options.json, dryRun },
         ),
       }
     }
+    // The folder is named after the plan that won, so it is settled only now: the question (or the stop) comes
+    // after the sweep and before the first write.
+    const settled = await settleFor(winner.plan)
+    if (settled.kind === 'refused') return settled.result
+    const { outputDir, destination, keepExisting } = settled
+    const dry = { dryRun, ...(destination !== undefined ? { destination } : {}) }
     // Apply the winning plan for real (a dry-run already has the answer from the sweep above).
     const manifest = dryRun
       ? winner.manifest
       : await runFolder(
           ports,
-          { ...baseFolderOpts, dryRun: false },
+          {
+            ...baseFolderOpts,
+            outputDir,
+            dryRun: false,
+            ...(keepExisting !== undefined ? { keepExisting } : {}),
+          },
           makeDecide(requestFor(winner.plan, searchOptions, undefined, signal, true)),
         )
     // The write pass could also be truncated by the deadline (an all-skipped tree writes nothing) — same

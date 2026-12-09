@@ -14,6 +14,10 @@ export interface World {
 
 export interface WorldOptions {
   readonly interactive?: boolean
+  /** The environment the run sees (default: empty). */
+  readonly env?: Readonly<Record<string, string | undefined>>
+  /** Milliseconds a person takes to answer each question (default: none). */
+  readonly answerDelayMs?: number
   /** The lines the person types, in order; `null` = end of input / Ctrl-C. Running dry reads as end of input. */
   readonly answers?: ReadonlyArray<string | null>
   readonly mtimeMs?: number
@@ -28,12 +32,17 @@ export function fakeWorld(
   const writes: string[] = []
   const writesAtAsk: number[] = []
   const answers = [...(opts.answers ?? [])]
+  let stageSeq = 0
   const norm = (p: string): string => p.replace(/\/+$/, '')
   const hasDir = (p: string): boolean => [...files.keys()].some((k) => k.startsWith(`${norm(p)}/`))
   const ports: CliPorts = {
     interactive: opts.interactive ?? false,
+    env: opts.env ?? {},
     ask: async (question) => {
       asked.push(question)
+      if (opts.answerDelayMs !== undefined) {
+        await new Promise((done) => setTimeout(done, opts.answerDelayMs))
+      }
       writesAtAsk.push(writes.length)
       return answers.length > 0 ? (answers.shift() ?? null) : null
     },
@@ -91,7 +100,8 @@ export function fakeWorld(
     },
     mkdirp: async () => {},
     stageTemp: async (dir, bytes) => {
-      const temp = `${norm(dir)}/.stage-${files.size}-${asked.length}-${Math.random()}`
+      stageSeq += 1
+      const temp = `${norm(dir)}/.stage-${stageSeq}`
       files.set(temp, bytes)
       return temp
     },

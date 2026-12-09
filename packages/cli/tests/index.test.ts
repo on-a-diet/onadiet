@@ -60,6 +60,7 @@ function fakePorts(
     staged,
     asked,
     interactive: opts.interactive ?? false,
+    env: {},
     ask: async (question) => {
       asked.push(question)
       return answers.length > 0 ? (answers.shift() ?? null) : null

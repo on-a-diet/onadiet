@@ -112,7 +112,7 @@ describe('cli spec shape', () => {
   it('offers --max only to check, and the output flags to slim and plan', () => {
     expect(flagsFor('check').some((f) => f.names.includes('--max'))).toBe(true)
     expect(flagsFor('weigh').some((f) => f.names.includes('--max'))).toBe(false)
-    for (const name of ['--out', '--output', '--if-exists']) {
+    for (const name of ['--out', '--output']) {
       expect(flagsFor('slim').some((f) => f.names.includes(name))).toBe(true)
       expect(flagsFor('plan').some((f) => f.names.includes(name))).toBe(true)
       expect(flagsFor('weigh').some((f) => f.names.includes(name))).toBe(false)

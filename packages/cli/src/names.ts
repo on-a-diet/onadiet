@@ -7,9 +7,6 @@
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import type { DietPlan } from '@onadiet/core'
 
-/** The plan label in a folder name when the plan is chosen by `--to-total` after the name is settled. */
-export const BUDGET_LABEL = 'total'
-
 /** `report.pdf` + plan → `<dir>/report-<plan>-diet<ext>` beside the input; `ext` follows the output bytes. */
 export function defaultFilePath(file: string, plan: string, ext: string): string {
   return join(dirname(file), `${basename(file, extname(file))}-${plan}-diet${ext}`)
@@ -22,7 +19,7 @@ export function inFolderPath(file: string, outDir: string, ext: string): string 
 
 /** `photos` + plan → the absolute sibling `<parent>/photos-<plan>-diet`. Resolved first so `diet .` names a
  * real sibling, not an in-tree path. */
-export function defaultFolderPath(dir: string, plan: DietPlan | typeof BUDGET_LABEL): string {
+export function defaultFolderPath(dir: string, plan: DietPlan): string {
   const abs = resolve(dir)
   return join(dirname(abs), `${basename(abs)}-${plan}-diet`)
 }

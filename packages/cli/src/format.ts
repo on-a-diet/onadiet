@@ -3,6 +3,7 @@
  * `--json` emits a stable object (on stdout) so the CLI is scriptable and agent-safe.
  */
 import { formatBytes, savedPercent } from '@onadiet/core'
+import type { Destination, DestinationOutcome } from './output'
 import type {
   DietPlan,
   FolderCheckReport,
@@ -43,16 +44,25 @@ export function formatWeigh(file: string, weight: Weight, json: boolean): string
   return `${lines.join('\n')}\n`
 }
 
-/** Where a dry run (`plan`) says a real run would write: the path, and what it would do when that exists
- * (`null` = nothing there yet). */
-export interface Destination {
-  readonly path: string
-  readonly exists: string | null
+/** What `plan` says a real run would do about something already at the destination. */
+const OUTCOME_PHRASE: Record<Exclude<DestinationOutcome, 'new'>, string> = {
+  replace: 'replace it',
+  'write-into': 'write into it',
+  ask: 'ask',
+  stop: 'stop',
 }
 
-/** ` → <path>` plus ` (exists; a real run would <what>)` when something is already there. */
+/** `<path>` plus ` (exists; a real run would <what>)` when something is already there. */
 function destinationText(d: Destination, suffix = ''): string {
-  return `${d.path}${suffix}${d.exists === null ? '' : ` (exists; a real run would ${d.exists})`}`
+  const note = d.outcome === 'new' ? '' : ` (exists; a real run would ${OUTCOME_PHRASE[d.outcome]})`
+  return `${d.path}${suffix}${note}`
+}
+
+/** The JSON fields a dry run adds for its destination. */
+function destinationJson(opts: { dryRun: boolean; destination?: Destination }): object {
+  return opts.dryRun && opts.destination !== undefined
+    ? { destination: opts.destination.path, exists: opts.destination.outcome !== 'new' }
+    : {}
 }
 
 /** `diet <file>` / `diet plan` — the slim receipt (or the honest non-success). */
@@ -95,9 +105,7 @@ export function formatSlim(
       action: opts.dryRun ? 'plan' : 'slim',
       file,
       output: opts.dryRun ? null : outPath,
-      ...(opts.dryRun && opts.destination !== undefined
-        ? { destination: opts.destination.path, exists: opts.destination.exists !== null }
-        : {}),
+      ...destinationJson(opts),
       inputBytes: outcome.inputBytes,
       outputBytes: outcome.outputBytes,
       savedPercent: saved,
@@ -206,13 +214,6 @@ function dryOrReal(
   return opts.destination === undefined
     ? '(dry run — no writes)'
     : `(dry run — no writes; would write ${destinationText(opts.destination, '/')})`
-}
-
-/** The JSON fields a dry run adds for its destination. */
-function destinationJson(opts: { dryRun: boolean; destination?: Destination }): object {
-  return opts.dryRun && opts.destination !== undefined
-    ? { destination: opts.destination.path, exists: opts.destination.exists !== null }
-    : {}
 }
 
 /** `diet <dir>` / `diet plan <dir>` — the folder manifest (per-file lines + totals). */
