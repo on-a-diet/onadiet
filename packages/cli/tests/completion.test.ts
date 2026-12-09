@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -8,15 +8,13 @@ import { parseArgs } from '../src/index'
 import { run } from '../src/run'
 import { FLAGS, SHELLS, VERB_COMMANDS } from '../src/spec'
 import type { CliPorts } from '../src/ports'
+import { findShell } from './shells'
 
 const noPorts = {} as CliPorts
 
-function haveShell(path: string): boolean {
-  return existsSync(path)
-}
-
-const BASH = ['/bin/bash', '/usr/bin/bash', '/opt/homebrew/bin/bash'].find(haveShell)
-const ZSH = ['/bin/zsh', '/usr/bin/zsh'].find(haveShell)
+const ON_CI = process.env.CI !== undefined && process.env.CI !== ''
+const BASH = findShell('bash', ['/bin/bash', '/usr/bin/bash', '/opt/homebrew/bin/bash'], ON_CI)
+const ZSH = findShell('zsh', ['/bin/zsh', '/usr/bin/zsh'], ON_CI)
 
 const dir = mkdtempSync(join(tmpdir(), 'diet-completion-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
