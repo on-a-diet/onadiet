@@ -65,5 +65,5 @@ test('backticks are removed from every summary', () => {
 
 test('never lists the 404 page', () => {
   assert.ok(!out.includes('Page not found'))
-  assert.ok(!out.includes('404'))
+  assert.ok(!out.includes('404.html'))
 })

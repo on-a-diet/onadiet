@@ -416,6 +416,20 @@ test('a 404.html without robots noindex is rejected', () => {
   )
 })
 
+test('the noindex rule matches whole tokens, in any case and order', () => {
+  const swap = (content) =>
+    mutated(
+      edit('404.html', (h) =>
+        h.replace(
+          '<meta name="robots" content="noindex" />',
+          `<meta content="${content}" name="robots" />`,
+        ),
+      ),
+    )
+  assert.deepEqual(swap('nofollow, NOINDEX'), [])
+  expectProblem(swap('noindex-ish'), /^404\.html: no <meta name="robots" content="noindex">/)
+})
+
 test('404.html is not held to the published-page rules (no canonical, preview tags or sitemap entry)', () => {
   const problems = checkSite({ repoRoot: ROOT })
   assert.ok(!problems.some((l) => l.includes('404')), problems.join('\n'))

@@ -81,7 +81,8 @@ export function checkSite({ repoRoot = DEFAULT_ROOT, siteDir = path.join(repoRoo
   const notFound = read(path.join(siteDir, NOT_FOUND_PAGE))
   if (notFound !== null) {
     const robots = metaValues(notFound, 'robots')
-    if (!robots.some((v) => /\bnoindex\b/i.test(v))) {
+    const tokens = robots.flatMap((v) => v.toLowerCase().split(/[\s,]+/))
+    if (!tokens.includes('noindex')) {
       problems.push(`${NOT_FOUND_PAGE}: no <meta name="robots" content="noindex">`)
     }
   }
