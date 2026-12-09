@@ -127,8 +127,10 @@ describe('pdfAdapter.slim — happy path', () => {
     ['ICC-based RGB', () => cmykJpeg(600, 600).then((j) => makePdfWithIccImage(j, 3))],
   ])('leaves CMYK JPEG data under a %s colour space untouched', async (_label, make) => {
     const result = await pdfAdapter.slim(await make(), { plan: 'crash' })
+    expect(result.outcome.ok).toBe(true)
     expect(result.output).toBeNull()
-    if (result.outcome.ok) expect(result.outcome.keptOriginal).toBe(true)
+    if (!result.outcome.ok) throw new Error('unreachable')
+    expect(result.outcome.keptOriginal).toBe(true)
   })
 
   it('leaves a gray JPEG under a DeviceRGB colour space untouched', async () => {
@@ -467,12 +469,53 @@ describe('pdfAdapter.slim — readability floor', () => {
     expect(outcome.readability).toEqual({ minPpi: 120, lowestPpi: 150, assumedPlacements: 0 })
   })
 
-  it('leaves an image untouched when its dictionary lies about its size and a minimum applies', async () => {
-    const input = await makePdfWithEditedImage(await photoJpeg(900, 900), (dict) => {
-      dict.set(PDFName.of('Width'), PDFNumber.of(100000))
+  it.each(['keto', 'crash'] as const)(
+    'leaves an image untouched on %s when its dictionary lies about its size',
+    async (plan) => {
+      const input = await makePdfWithEditedImage(await photoJpeg(900, 900), (dict) => {
+        dict.set(PDFName.of('Width'), PDFNumber.of(100000))
+      })
+      const kept = await pdfAdapter.slim(input, { plan })
+      expect(kept.outcome.ok).toBe(true)
+      expect(kept.output).toBeNull()
+    },
+  )
+
+  describe('an image whose placement is not measured', () => {
+    // A quality-100 source always shrinks when re-encoded at full scale. 2200 px over the 11 in page is 200
+    // ppi, so a guessed placement would allow keto's 0.7 step (140 ppi) if it were trusted.
+    const SIDE = 2200
+    const unmeasuredPage = async (): Promise<Uint8Array> => {
+      const doc = await PDFDocument.load(await makePdfWithImage(await photoJpeg(SIDE, SIDE, 100)))
+      doc.getPages()[0]?.node.delete(PDFName.of('Contents')) // reachable but never drawn: assumed
+      return doc.save()
+    }
+    const orphanImage = async (addDefaultPage: boolean): Promise<Uint8Array> => {
+      const doc = await PDFDocument.create()
+      await doc.embedJpg(await photoJpeg(SIDE, SIDE, 100))
+      return doc.save({ addDefaultPage }) // false: no page at all, so no placement
+    }
+
+    it.each([
+      ['an assumed placement', unmeasuredPage],
+      ['an image no page reaches', () => orphanImage(true)],
+      ['no placement (a document with no pages)', () => orphanImage(false)],
+    ])(
+      'is re-encoded at full size under keto, and downscaled under crash (%s)',
+      async (_why, make) => {
+        const input = await make()
+        const keto = await pdfAdapter.slim(input, { plan: 'keto' })
+        expectSlimmed(keto)
+        expect(await outputImageWidth(keto.output)).toBe(SIDE)
+        const crash = await pdfAdapter.slim(input, { plan: 'crash' })
+        expectSlimmed(crash)
+        expect(await outputImageWidth(crash.output)).toBeLessThan(SIDE)
+      },
+    )
+
+    it('counts the assumed placement on the receipt', async () => {
+      const outcome = expectSlimmed(await pdfAdapter.slim(await unmeasuredPage(), { plan: 'keto' }))
+      expect(outcome.readability?.assumedPlacements).toBe(1)
     })
-    const kept = await pdfAdapter.slim(input, { plan: 'keto' })
-    expect(kept.outcome.ok).toBe(true)
-    expect(kept.output).toBeNull()
   })
 })

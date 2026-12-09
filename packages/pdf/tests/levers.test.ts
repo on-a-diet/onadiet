@@ -41,7 +41,7 @@ describe('buildImageLevers', () => {
     expect(b.quality).toBe(a.quality)
   })
 
-  it('forwards the placement into lever.ppi and leaves it off when there is none', async () => {
+  it('forwards a measured placement into lever.ppi; an assumed or missing one gives ppi 0', async () => {
     const doc = await PDFDocument.load(await makePdfWithImage(await photoJpeg(400, 400)))
     const images = findImages(doc)
     const tag = images[0]?.ref.tag ?? ''
@@ -55,24 +55,19 @@ describe('buildImageLevers', () => {
     )
     expect(withPlacement[0]?.lever.ppi).toBe(175)
     expect(withPlacement[0]?.placement).toBe(placement)
-    const without = await buildImageLevers(images, sharpImageCodec, ssimMetric)
-    expect(without).toHaveLength(1)
-    expect(without[0]?.lever).not.toHaveProperty('ppi')
-  })
-
-  it('leaves an image with no placement untouched when a readability minimum applies', async () => {
-    const images = findImages(
-      await PDFDocument.load(await makePdfWithImage(await photoJpeg(400, 400))),
-    )
-    const levers = await buildImageLevers(
+    const assumed: ImagePlacement = { ppi: 175, placement: 'assumed-full-page' }
+    const guessed = await buildImageLevers(
       images,
       sharpImageCodec,
       ssimMetric,
       undefined,
-      new Map(),
-      true,
+      new Map([[tag, assumed]]),
     )
-    expect(levers).toHaveLength(0)
+    expect(guessed[0]?.lever.ppi).toBe(0)
+    expect(guessed[0]?.placement).toBe(assumed) // the report still sees the assumed figure
+    const without = await buildImageLevers(images, sharpImageCodec, ssimMetric)
+    expect(without).toHaveLength(1) // re-encoded at full size, not skipped
+    expect(without[0]?.lever.ppi).toBe(0)
   })
 
   it.each([

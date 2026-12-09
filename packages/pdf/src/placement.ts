@@ -10,13 +10,21 @@
  * is never drawn, or a page that reaches it cannot be read faithfully (unsupported filter or decode
  * parameters, a stream over the size cap, malformed content, a malformed `cm` or `Do`, an over-long name,
  * work over a budget) — the image is assumed to fill its page (the larger of MediaBox and CropBox). A page
- * whose own objects cannot be read at all gives every image in the document that page's full-page figure as
- * an extra candidate, since it might draw any of them.
+ * whose own objects cannot be read at all gives every image in the document one extra candidate: the full-page
+ * figure on the envelope of those pages. The caller treats an assumed placement as unknown (no downscaling
+ * under a readability minimum).
  *
- * The input is untrusted: work and memory are bounded per page and per document (stream size, form depth,
- * form invocations, bytes scanned, graphics-state depth), decoded content is memoized per stream, nothing
- * from the content stream is interned into a global pool, and the document is never modified. The only throw
- * is the caller's cancellation.
+ * The page tree is walked here, iteratively, with a visited set, a depth cap and a page cap: a node reached
+ * twice (a shared subtree or a cycle), a cap hit, or a malformed node ends measurement and every image is
+ * assumed. Inherited `/Resources`, `/MediaBox` and `/CropBox` come down the walked path; `/UserUnit` is read
+ * from the page itself (it is not inheritable).
+ *
+ * The input is untrusted: all work is metered against document-wide budgets — content bytes scanned
+ * (including every inflate attempt), form invocations, and structural units (page-tree nodes, resource
+ * entries, reachable-set iterations, per-page fallback applications, array entries) — and per-page budgets
+ * for content. Once the document budget is spent, measurement stops and every image is assumed. Decoded
+ * content and resource tables are memoized, nothing from a content stream is interned into a global pool,
+ * and the document is never modified. The only throw is the caller's cancellation.
  */
 import { inflateSync } from 'node:zlib'
 import { throwIfAborted } from '@onadiet/core'
@@ -48,22 +56,31 @@ export interface PlacementLimits {
   readonly documentScanBytes: number
   /** Form XObject invocations walked across the document. */
   readonly documentFormCalls: number
+  /** Structural units across the document: page-tree nodes, resource entries, set iterations, array entries. */
+  readonly documentWork: number
   /** Content bytes tokenized per page across the page and every form invocation. */
   readonly pageScanBytes: number
   /** Form XObject invocations walked per page. */
   readonly pageFormCalls: number
+  /** Leaf pages walked; a larger page tree is unmeasured. */
+  readonly maxPages: number
+  /** Page-tree depth; a deeper tree is unmeasured. */
+  readonly maxTreeDepth: number
 }
 
 const DEFAULT_LIMITS: PlacementLimits = {
   documentScanBytes: 256 * 1024 * 1024,
   documentFormCalls: 100_000,
+  documentWork: 5_000_000,
   pageScanBytes: 128 * 1024 * 1024,
   pageFormCalls: 10_000,
+  maxPages: 10_000,
+  maxTreeDepth: 32,
 }
 
 /** Options for {@link measurePlacements}. */
 export interface MeasureOptions {
-  /** Cancellation, checked before each page. */
+  /** Cancellation, checked before each page and inside every long loop. */
   readonly signal?: AbortSignal
   /** Override the work bounds (tests use small ones). */
   readonly limits?: Partial<PlacementLimits>
@@ -113,38 +130,47 @@ function ppiOf(pixelWidth: number, pixelHeight: number, widthIn: number, heightI
   return Math.min(pixelWidth / widthIn, pixelHeight / heightIn)
 }
 
-/** Effective ppi if the image filled a page: shorter side to shorter side, longer to longer. */
+/**
+ * Effective ppi if the image filled a page: shorter side to shorter side, longer to longer. Never
+ * non-finite: a page so small that the ratio overflows gives 0 ("unknown", the lowest figure).
+ */
 function fullPagePpi(image: PdfImage, page: PageGeometry): number {
   const [pixelShort, pixelLong] = sorted(image.width, image.height)
   const [pageShort, pageLong] = sorted(page.widthIn, page.heightIn)
-  return ppiOf(pixelShort, pixelLong, pageShort, pageLong)
+  const ppi = ppiOf(pixelShort, pixelLong, pageShort, pageLong)
+  return Number.isFinite(ppi) ? ppi : 0
 }
 
 function sorted(a: number, b: number): [number, number] {
   return a <= b ? [a, b] : [b, a]
 }
 
-type PdfPage = ReturnType<PDFDocument['getPages']>[number]
-
-/** A page box's size in points, or `undefined` when it is unreadable or degenerate. */
-function boxSize(read: () => { width: number; height: number }): [number, number] | undefined {
+/** A page box's size in points, or `undefined` when it is unreadable, degenerate or too small to invert. */
+function boxSize(box: PDFObject | undefined): [number, number] | undefined {
+  if (!(box instanceof PDFArray) || box.size() !== 4) return undefined
   try {
-    const { width, height } = read()
-    if (Number.isFinite(width) && Number.isFinite(height) && width !== 0 && height !== 0) {
-      return [Math.abs(width), Math.abs(height)]
+    const [x1, y1, x2, y2] = [0, 1, 2, 3].map((i) => box.lookupMaybe(i, PDFNumber)?.asNumber())
+    if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined)
+      return undefined
+    const width = Math.abs(x2 - x1)
+    const height = Math.abs(y2 - y1)
+    if (Number.isFinite(1 / width) && Number.isFinite(1 / height) && width > 0 && height > 0) {
+      return [width, height]
     }
   } catch {
-    // pdf-lib throws a plain Error for a malformed box; treat the box as absent
+    // a non-number entry: treat the box as absent
   }
   return undefined
 }
 
-/** The page's size in points: the larger of MediaBox and CropBox per side (the lower-ppi reading). */
-function pageBox(page: PdfPage): [number, number] {
-  const boxes = [boxSize(() => page.getMediaBox()), boxSize(() => page.getCropBox())]
+/** The leaf page's size in points: the larger of MediaBox and CropBox per side (the lower-ppi reading). */
+function pageBox(
+  mediaBox: PDFObject | undefined,
+  cropBox: PDFObject | undefined,
+): [number, number] {
   let width = 0
   let height = 0
-  for (const box of boxes) {
+  for (const box of [boxSize(mediaBox), boxSize(cropBox)]) {
     if (box === undefined) continue
     width = Math.max(width, box[0])
     height = Math.max(height, box[1])
@@ -158,14 +184,35 @@ function geometryOf(box: readonly [number, number], unit: number): PageGeometry 
   return { widthIn: (box[0] * unit) / 72, heightIn: (box[1] * unit) / 72, unit }
 }
 
-/** Throws a pdf-lib error when `/UserUnit` is present but not a number. */
+/**
+ * The smallest page that no page in the set exceeds, per side (shorter and longer separately). The
+ * full-page ppi of an image on it is the lowest over every page in the set, so one envelope stands for all.
+ */
+class PageEnvelope {
+  private short = 0
+  private long = 0
+
+  add(page: PageGeometry): void {
+    const [short, long] = sorted(page.widthIn, page.heightIn)
+    this.short = Math.max(this.short, short)
+    this.long = Math.max(this.long, long)
+  }
+
+  get geometry(): PageGeometry | undefined {
+    return this.short > 0 && this.long > 0
+      ? { widthIn: this.short, heightIn: this.long, unit: 1 }
+      : undefined
+  }
+}
+
+/** The page's `/UserUnit` (default 1). Throws a pdf-lib error when it is present but not a number. */
 function userUnit(pageNode: PDFDict): number {
   const unit = pageNode.lookupMaybe(PDFName.of('UserUnit'), PDFNumber)?.asNumber()
   return unit !== undefined && Number.isFinite(unit) && unit > 0 ? unit : 1
 }
 
 /** The stream's decoded bytes when it is unfiltered or a single FlateDecode without parameters. */
-function decodeContent(stream: PDFRawStream): Uint8Array {
+function decodeContent(stream: PDFRawStream, meter: Meter): Uint8Array {
   const dict = stream.dict
   const parms = dict.lookup(PDFName.of('DecodeParms')) ?? dict.lookup(PDFName.of('DP'))
   if (parms !== undefined && parms !== PDFNull) throw new UnreadablePage('decode parameters')
@@ -177,9 +224,11 @@ function decodeContent(stream: PDFRawStream): Uint8Array {
     return stream.contents
   }
   if (filter !== PDFName.of('FlateDecode')) throw new UnreadablePage('unsupported filter')
+  meter.scan(stream.contents.length) // an inflate attempt costs at least its input
   try {
     return inflateSync(stream.contents, { maxOutputLength: MAX_CONTENT_BYTES })
   } catch {
+    meter.scan(MAX_CONTENT_BYTES) // a failed inflate may have produced up to the cap before giving up
     throw new UnreadablePage('stream did not inflate within the size cap')
   }
 }
@@ -193,8 +242,9 @@ interface XObjectEntry {
 function formMatrix(dict: PDFDict): Matrix {
   const array = dict.lookupMaybe(PDFName.of('Matrix'), PDFArray)
   if (array === undefined) return IDENTITY
+  if (array.size() !== 6) return failMatrix() // checked before iterating: the array is untrusted
   const values = []
-  for (let i = 0; i < array.size(); i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     values.push(array.lookupMaybe(i, PDFNumber)?.asNumber())
   }
   return matrixFrom(values, values.length) ?? failMatrix()
@@ -219,9 +269,10 @@ function formResources(form: PDFRawStream, inherited: PDFDict | undefined): PDFD
 }
 
 /**
- * Reads and memoizes the document structure the walk needs: decoded content per stream, resource lookup
- * tables per resources dictionary, and the reachable images per page resources. Names are looked up as
- * plain strings against keys decoded here, so nothing from a content stream reaches pdf-lib's global name pool.
+ * Reads and memoizes the document structure the walk needs: decoded content per stream, name tables per
+ * `/XObject` dictionary, and the reachable images per `/XObject` dictionary. Names are looked up as plain
+ * strings against keys decoded here, so nothing from a content stream reaches pdf-lib's global name pool.
+ * Every unit of work is charged to the document meter.
  */
 class DocumentReader {
   private readonly decoded = new Map<PDFObject, Uint8Array | UnreadablePage>()
@@ -229,11 +280,14 @@ class DocumentReader {
   private readonly tables = new WeakMap<PDFDict, ReadonlyMap<string, PDFObject>>()
   private readonly reach = new WeakMap<PDFDict, ReadonlySet<string>>()
 
-  constructor(private readonly doc: PDFDocument) {}
+  constructor(
+    private readonly doc: PDFDocument,
+    private readonly meter: Meter,
+  ) {}
 
   /** A form's decoded content. */
   form(stream: PDFRawStream): Uint8Array {
-    return this.memo(stream, () => decodeContent(stream))
+    return this.memo(stream, () => decodeContent(stream, this.meter))
   }
 
   /** A page's `/Contents`: one stream, or an array of them separated by whitespace. */
@@ -246,6 +300,7 @@ class DocumentReader {
       const parts: Uint8Array[] = []
       let total = 0
       for (let i = 0; i < contents.size(); i += 1) {
+        this.meter.charge(1)
         const bytes = this.stream(contents.get(i))
         total += bytes.length + 1
         if (total > MAX_CONTENT_BYTES) throw new UnreadablePage('content too large')
@@ -280,16 +335,23 @@ class DocumentReader {
     }
   }
 
-  /** The `/XObject` entries of `resources` by decoded name. Throws a pdf-lib error when `/XObject` is malformed. */
-  private table(resources: PDFDict | undefined): ReadonlyMap<string, PDFObject> {
-    if (resources === undefined) return new Map()
-    let table = this.tables.get(resources)
+  /** `resources`' `/XObject` dictionary. Throws a pdf-lib error when it is not a dictionary. */
+  private xobjects(resources: PDFDict | undefined): PDFDict | undefined {
+    return resources?.lookupMaybe(PDFName.of('XObject'), PDFDict)
+  }
+
+  /** The `/XObject` entries by decoded name, built once per dictionary. */
+  private table(xobjects: PDFDict | undefined): ReadonlyMap<string, PDFObject> {
+    if (xobjects === undefined) return new Map()
+    let table = this.tables.get(xobjects)
     if (table === undefined) {
       const entries = new Map<string, PDFObject>()
-      const xobjects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict)
-      for (const [key, value] of xobjects?.entries() ?? []) entries.set(key.decodeText(), value)
+      for (const [key, value] of xobjects.entries()) {
+        this.meter.charge(1)
+        entries.set(key.decodeText(), value)
+      }
       table = entries
-      this.tables.set(resources, table)
+      this.tables.set(xobjects, table)
     }
     return table
   }
@@ -306,18 +368,19 @@ class DocumentReader {
 
   /** Look up `name` (already decoded) in the resources' `/XObject` dictionary. */
   xobject(resources: PDFDict | undefined, name: string): XObjectEntry | undefined {
-    return this.classify(this.table(resources).get(name))
+    return this.classify(this.table(this.xobjects(resources)).get(name))
   }
 
   /** Every image XObject reachable from a page's `resources`, through forms, depth-capped. */
   reachableImages(resources: PDFDict | undefined): ReadonlySet<string> {
-    if (resources === undefined) return new Set()
-    let images = this.reach.get(resources)
+    const xobjects = this.xobjects(resources)
+    if (xobjects === undefined) return new Set()
+    let images = this.reach.get(xobjects)
     if (images === undefined) {
       const out = new Set<string>()
       this.collect(resources, 0, new Set(), out)
       images = out
-      this.reach.set(resources, images)
+      this.reach.set(xobjects, images)
     }
     return images
   }
@@ -328,7 +391,8 @@ class DocumentReader {
     visitedForms: Set<string>,
     out: Set<string>,
   ): void {
-    for (const value of this.table(resources).values()) {
+    for (const value of this.table(this.xobjects(resources)).values()) {
+      this.meter.charge(1)
       const entry = this.classify(value)
       if (entry === undefined) continue
       if (entry.kind === 'image') {
@@ -341,18 +405,28 @@ class DocumentReader {
   }
 }
 
-/** A running count of work against a limit; once over, every further charge throws. */
+/**
+ * A running count of work against limits; once over, every further charge throws. Content bytes, form
+ * invocations and structural units are counted separately. Each charge also checks for cancellation.
+ */
 class Meter {
   private scanned = 0
   private calls = 0
+  private units = 0
 
   constructor(
     private readonly maxScanBytes: number,
     private readonly maxFormCalls: number,
+    private readonly maxUnits = Number.POSITIVE_INFINITY,
+    private readonly signal?: AbortSignal,
   ) {}
 
   get exhausted(): boolean {
-    return this.scanned > this.maxScanBytes || this.calls > this.maxFormCalls
+    return (
+      this.scanned > this.maxScanBytes ||
+      this.calls > this.maxFormCalls ||
+      this.units > this.maxUnits
+    )
   }
 
   scan(bytes: number): void {
@@ -365,7 +439,14 @@ class Meter {
     this.check()
   }
 
+  /** Structural work: one unit per node, entry or iteration. */
+  charge(units: number): void {
+    this.units += units
+    this.check()
+  }
+
   private check(): void {
+    throwIfAborted(this.signal)
     if (this.exhausted) throw new UnreadablePage('over the work budget')
   }
 }
@@ -373,12 +454,14 @@ class Meter {
 /** Walks one page's content (and the forms it draws), recording the lowest measured ppi per image. */
 class PageWalker {
   readonly measured = new Map<string, number>()
+  private operators = 0
 
   constructor(
     private readonly reader: DocumentReader,
     private readonly imagesByTag: ReadonlyMap<string, PdfImage>,
     private readonly page: PageGeometry,
     private readonly meters: readonly Meter[],
+    private readonly signal: AbortSignal | undefined,
   ) {}
 
   walk(bytes: Uint8Array, start: Matrix, resources: PDFDict | undefined, depth: number): void {
@@ -386,6 +469,8 @@ class PageWalker {
     let ctm = start
     const stack: Matrix[] = []
     for (const { operator, operands, operandCount } of scanOperators(bytes)) {
+      this.operators += 1
+      if ((this.operators & 0xfff) === 0) throwIfAborted(this.signal)
       if (operator === 'q') {
         if (stack.length >= MAX_GRAPHICS_STATE_DEPTH) {
           throw new UnreadablePage('state nested too deep')
@@ -428,10 +513,12 @@ class PageWalker {
     if (image === undefined) return
     const widthIn = (Math.hypot(ctm[0], ctm[1]) * this.page.unit) / 72
     const heightIn = (Math.hypot(ctm[2], ctm[3]) * this.page.unit) / 72
-    if (!(widthIn > 0 && heightIn > 0) || !Number.isFinite(widthIn + heightIn)) return
-    const ppi = ppiOf(image.width, image.height, widthIn, heightIn)
+    // A drawn size that overflowed is unknown, not absent: it is recorded as 0 (the lowest figure).
+    const overflowed = !Number.isFinite(widthIn) || !Number.isFinite(heightIn)
+    if (!overflowed && !(widthIn > 0 && heightIn > 0)) return
+    const ppi = overflowed ? 0 : ppiOf(image.width, image.height, widthIn, heightIn)
     const known = this.measured.get(tag)
-    if (Number.isFinite(ppi) && ppi > 0 && (known === undefined || ppi < known)) {
+    if (Number.isFinite(ppi) && ppi >= 0 && (known === undefined || ppi < known)) {
       this.measured.set(tag, ppi)
     }
   }
@@ -469,28 +556,110 @@ export interface PlacementEvidence {
 }
 
 /**
- * The image's final placement: the lowest candidate wins, so a doubt never raises the figure. A measured
- * figure counts alongside the unreadable-page fallback; the undrawn fallback only applies when nothing was
- * measured. An image no page reaches takes the largest page's figure. `undefined` when there is no evidence
- * at all (a document with no pages).
+ * The image's final placement: the lowest candidate wins, so a doubt never raises the figure. An image is
+ * `measured` only when every page that might draw it was read: any unreadable page that reaches it (or any
+ * poisoned page) makes it `assumed-full-page`, with the lowest figure seen. The undrawn fallback only applies
+ * when nothing was measured. An image no page reaches takes the largest page's figure. `undefined` when there
+ * is no evidence at all (a document with no pages).
  */
 export function resolvePlacement(evidence: PlacementEvidence): ImagePlacement | undefined {
-  const { drawn, found, largestPage } = evidence
-  const assumed = lowest(evidence.unreadable, drawn === undefined ? evidence.undrawn : undefined)
-  if (drawn !== undefined && (assumed === undefined || drawn <= assumed)) {
-    return { ppi: drawn, placement: 'measured' }
+  const { drawn, found, largestPage, unreadable } = evidence
+  if (unreadable !== undefined) {
+    const undrawn = drawn === undefined ? evidence.undrawn : undefined
+    return { ppi: lowest(unreadable, undrawn, drawn) ?? unreadable, placement: 'assumed-full-page' }
   }
-  if (assumed !== undefined) return { ppi: assumed, placement: 'assumed-full-page' }
+  if (drawn !== undefined) return { ppi: drawn, placement: 'measured' }
+  if (evidence.undrawn !== undefined) {
+    return { ppi: evidence.undrawn, placement: 'assumed-full-page' }
+  }
   if (!found && largestPage !== undefined) {
     return { ppi: largestPage, placement: 'assumed-full-page' }
   }
   return undefined
 }
 
+/** What the page-tree walk yields for each leaf page. */
+interface LeafPage {
+  readonly node: PDFDict
+  /** `/Resources` from the ancestors; the page's own, read by the caller, wins. */
+  readonly inheritedResources: PDFDict | undefined
+  readonly mediaBox: PDFObject | undefined
+  readonly cropBox: PDFObject | undefined
+}
+
+/** Attributes a page inherits from its ancestors along the walked path. */
+interface Inherited {
+  readonly resources: PDFDict | undefined
+  readonly mediaBox: PDFObject | undefined
+  readonly cropBox: PDFObject | undefined
+}
+
+const KIDS = PDFName.of('Kids')
+const TYPE = PDFName.of('Type')
+
+/**
+ * The leaf pages of the document's page tree, depth-first, by an iterative walk from the catalog's `/Pages`.
+ * Every node is charged to the meter, visited at most once (a shared subtree or a cycle is refused), and the
+ * depth and page counts are capped. A malformed node throws {@link UnreadablePage}; the caller treats that
+ * as "the tree cannot be trusted" and stops measuring. Inherited attributes that fail to read on an
+ * internal node are a malformed node too.
+ */
+function* leafPages(
+  doc: PDFDocument,
+  meter: Meter,
+  limits: Pick<PlacementLimits, 'maxPages' | 'maxTreeDepth'>,
+): Generator<LeafPage> {
+  const rootRef = doc.catalog.get(PDFName.of('Pages'))
+  const none: Inherited = { resources: undefined, mediaBox: undefined, cropBox: undefined }
+  const stack: { object: PDFObject | undefined; depth: number; inherited: Inherited }[] = [
+    { object: rootRef, depth: 0, inherited: none },
+  ]
+  const visited = new Set<string>()
+  let pages = 0
+  while (stack.length > 0) {
+    const { object, depth, inherited } = stack.pop() as (typeof stack)[number]
+    meter.charge(1)
+    if (depth > limits.maxTreeDepth) throw new UnreadablePage('page tree too deep')
+    if (object instanceof PDFRef) {
+      if (visited.has(object.tag)) throw new UnreadablePage('page tree node reached twice')
+      visited.add(object.tag)
+    }
+    const node = object instanceof PDFRef ? doc.context.lookup(object) : object
+    if (!(node instanceof PDFDict)) throw new UnreadablePage('page tree node is not a dictionary')
+    if (node.lookup(TYPE) === PDFName.of('Page')) {
+      pages += 1
+      if (pages > limits.maxPages) throw new UnreadablePage('too many pages')
+      yield {
+        node,
+        inheritedResources: inherited.resources,
+        mediaBox: node.lookup(PDFName.of('MediaBox')) ?? inherited.mediaBox,
+        cropBox: node.lookup(PDFName.of('CropBox')) ?? inherited.cropBox,
+      }
+      continue
+    }
+    const kids = node.lookup(KIDS)
+    if (!(kids instanceof PDFArray)) throw new UnreadablePage('page tree node has no kids')
+    let own: Inherited
+    try {
+      own = {
+        resources: node.lookupMaybe(PDFName.of('Resources'), PDFDict) ?? inherited.resources,
+        mediaBox: node.lookup(PDFName.of('MediaBox')) ?? inherited.mediaBox,
+        cropBox: node.lookup(PDFName.of('CropBox')) ?? inherited.cropBox,
+      }
+    } catch {
+      throw new UnreadablePage('page tree node attributes unreadable')
+    }
+    for (let i = kids.size() - 1; i >= 0; i -= 1) {
+      meter.charge(1)
+      stack.push({ object: kids.get(i), depth: depth + 1, inherited: own })
+    }
+  }
+}
 /**
  * The effective resolution of every image with a known pixel size, keyed by the image's indirect-reference
  * tag. An image with no entry (a document with no pages) has no placement; the caller decides what that
- * means. Throws only the abort error when `options.signal` fires.
+ * means. When measurement stops early, every image is assumed (figure 0 if no page was seen). Throws only the abort error when
+ * `options.signal` fires.
  */
 export function measurePlacements(
   doc: PDFDocument,
@@ -502,81 +671,110 @@ export function measurePlacements(
   for (const image of images) {
     if (image.width > 0 && image.height > 0) imagesByTag.set(image.ref.tag, image)
   }
-  const reader = new DocumentReader(doc)
-  const documentMeter = new Meter(limits.documentScanBytes, limits.documentFormCalls)
+  const documentMeter = new Meter(
+    limits.documentScanBytes,
+    limits.documentFormCalls,
+    limits.documentWork,
+    options.signal,
+  )
+  const reader = new DocumentReader(doc, documentMeter)
   const measured = new Map<string, number>() // lowest drawn ppi
   const unreadable = new Map<string, number>() // full-page ppi from pages we could not read
   const undrawn = new Map<string, number>() // full-page ppi from pages that reach the image without drawing it
   const found = new Set<string>()
-  const poisoned: PageGeometry[] = [] // pages whose own objects could not be read
-  let largest: PageGeometry | undefined
-  const noteSize = (geometry: PageGeometry): void => {
-    if (
-      largest === undefined ||
-      geometry.widthIn * geometry.heightIn > largest.widthIn * largest.heightIn
-    ) {
-      largest = geometry
-    }
-  }
+  const poisoned = new PageEnvelope() // pages whose own objects could not be read
+  let anyPoisoned = false
+  const largest = new PageEnvelope()
+  let stopped = false // the tree or the budget failed: no figure can be trusted
 
-  let pages: PdfPage[]
   try {
-    pages = doc.getPages()
-  } catch {
-    pages = [] // a malformed page tree: pdf-lib throws a plain Error
-  }
-  for (const page of pages) {
-    throwIfAborted(options.signal)
-    const box = pageBox(page)
-    noteSize(geometryOf(box, 1))
-    let walker: PageWalker | undefined
-    try {
-      const geometry = geometryOf(box, userUnit(page.node))
-      noteSize(geometry)
-      const resources = page.node.Resources()
-      const reach = reader.reachableImages(resources)
-      const pageWalker = new PageWalker(reader, imagesByTag, geometry, [
-        new Meter(limits.pageScanBytes, limits.pageFormCalls),
-        documentMeter,
-      ])
-      walker = pageWalker
-      let readable = !documentMeter.exhausted
-      if (readable) {
-        try {
-          pageWalker.walk(reader.page(page.node), IDENTITY, resources, 0)
-        } catch (error) {
-          // Only this module's own "cannot read faithfully" errors; anything else is a bug or a pdf-lib
-          // failure and is handled by the page-level catch below.
-          if (!(error instanceof UnreadablePage || error instanceof ContentStreamError)) throw error
-          readable = false
+    for (const leaf of leafPages(doc, documentMeter, limits)) {
+      throwIfAborted(options.signal)
+      documentMeter.charge(1)
+      const box = pageBox(leaf.mediaBox, leaf.cropBox)
+      largest.add(geometryOf(box, 1))
+      let unit = 1
+      let unitReadable = true
+      try {
+        unit = userUnit(leaf.node)
+      } catch {
+        unitReadable = false // wrong-typed /UserUnit: unit 1 for the fallback geometry
+      }
+      const geometry = geometryOf(box, unit)
+      largest.add(geometry)
+      let walker: PageWalker | undefined
+      try {
+        if (!unitReadable) throw new UnreadablePage('unreadable UserUnit')
+        const resources =
+          leaf.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ?? leaf.inheritedResources
+        const reach = reader.reachableImages(resources)
+        const pageWalker = new PageWalker(
+          reader,
+          imagesByTag,
+          geometry,
+          [new Meter(limits.pageScanBytes, limits.pageFormCalls), documentMeter],
+          options.signal,
+        )
+        walker = pageWalker
+        let readable = !documentMeter.exhausted
+        if (readable) {
+          try {
+            pageWalker.walk(reader.page(leaf.node), IDENTITY, resources, 0)
+          } catch (error) {
+            // Only this module's own "cannot read faithfully" errors; anything else is a bug or a pdf-lib
+            // failure and is handled by the page-level catch below.
+            if (!(error instanceof UnreadablePage || error instanceof ContentStreamError))
+              throw error
+            readable = false
+          }
         }
+        for (const tag of reach) {
+          documentMeter.charge(1)
+          const image = imagesByTag.get(tag)
+          if (image === undefined) continue
+          found.add(tag)
+          const assumed = fullPagePpi(image, geometry)
+          if (!readable) setLower(unreadable, tag, assumed)
+          else if (!pageWalker.measured.has(tag)) setLower(undrawn, tag, assumed)
+        }
+      } catch {
+        // Reading the page's own objects failed (pdf-lib throws on a wrong-typed /UserUnit, /XObject, form
+        // /Resources, ...). The page may still draw any image, so each one gets the full-page figure of the
+        // poisoned pages' envelope. A cancellation is not a read failure.
+        throwIfAborted(options.signal)
+        poisoned.add(geometry)
+        anyPoisoned = true
+      } finally {
+        for (const [tag, ppi] of walker?.measured ?? []) setLower(measured, tag, ppi)
       }
-      for (const tag of reach) {
-        const image = imagesByTag.get(tag)
-        if (image === undefined) continue
-        found.add(tag)
-        const assumed = fullPagePpi(image, geometry)
-        if (!readable) setLower(unreadable, tag, assumed)
-        else if (!pageWalker.measured.has(tag)) setLower(undrawn, tag, assumed)
+      if (documentMeter.exhausted) {
+        stopped = true
+        break
       }
-    } catch {
-      // Reading the page's own objects failed (pdf-lib throws on a wrong-typed /UserUnit, /XObject, form
-      // /Resources, ...). The page may still draw any image, so each one gets this page's full-page figure.
-      poisoned.push(geometryOf(box, 1))
-    } finally {
-      for (const [tag, ppi] of walker?.measured ?? []) setLower(measured, tag, ppi)
     }
+  } catch (error) {
+    // The page tree is malformed, too big or shared, or the work budget ran out while listing it.
+    throwIfAborted(options.signal)
+    if (!(error instanceof UnreadablePage)) throw error
+    stopped = true
   }
 
+  const largestPage = largest.geometry
+  const poisonedPage = anyPoisoned ? poisoned.geometry : undefined
   const result = new Map<string, ImagePlacement>()
   for (const [tag, image] of imagesByTag) {
-    for (const geometry of poisoned) setLower(unreadable, tag, fullPagePpi(image, geometry))
+    const fallback = largestPage === undefined ? undefined : fullPagePpi(image, largestPage)
+    if (stopped) {
+      result.set(tag, { ppi: fallback ?? 0, placement: 'assumed-full-page' })
+      continue
+    }
+    if (poisonedPage !== undefined) setLower(unreadable, tag, fullPagePpi(image, poisonedPage))
     const placement = resolvePlacement({
       drawn: measured.get(tag),
       unreadable: unreadable.get(tag),
       undrawn: undrawn.get(tag),
       found: found.has(tag),
-      largestPage: largest === undefined ? undefined : fullPagePpi(image, largest),
+      largestPage: fallback,
     })
     if (placement !== undefined) result.set(tag, placement)
   }

@@ -1,6 +1,6 @@
 import { deflateSync } from 'node:zlib'
-import { describe, expect, it } from 'vitest'
-import { PDFDocument, PDFName, type PDFRawStream, type PDFRef } from 'pdf-lib'
+import { describe, expect, it, vi } from 'vitest'
+import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFRawStream, type PDFRef } from 'pdf-lib'
 import sharp from 'sharp'
 import { findImages } from '../src/pdf-images'
 import {
@@ -442,14 +442,14 @@ describe('resolvePlacement', () => {
     })
   })
 
-  it('lets a lower unreadable-page figure beat a measured one, but not a higher one', () => {
+  it('is assumed (never measured) whenever an unreadable page might draw the image, keeping the lowest figure', () => {
     expect(resolvePlacement({ ...none, drawn: 300, unreadable: 72, found: true })).toEqual({
       ppi: 72,
       placement: 'assumed-full-page',
     })
     expect(resolvePlacement({ ...none, drawn: 60, unreadable: 72, found: true })).toEqual({
       ppi: 60,
-      placement: 'measured',
+      placement: 'assumed-full-page',
     })
   })
 
@@ -672,5 +672,324 @@ describe('measurePlacements — safety', () => {
     const before = await reloaded.save()
     expect(() => measurePlacements(reloaded, findImages(reloaded))).not.toThrow()
     expect((await reloaded.save()).length).toBe(before.length)
+  })
+})
+
+/** 1e60 as plain digits (PDF has no exponent notation; the scanner reads at most 64 characters per number). */
+const BIG = `1${'0'.repeat(60)}`
+const BIG_CM = `${BIG} 0 0 ${BIG} 0 0 cm`
+const DRAW = 'q 144 0 0 144 0 0 cm /Im0 Do Q'
+const placementOf = (
+  result: Record<string, ImagePlacement | undefined>,
+  name = 'a',
+): ImagePlacement | undefined => result[name]
+
+describe('measurePlacements — one document-wide work meter', () => {
+  it('measures many pages that share one /XObject dictionary (it is decoded once)', async () => {
+    const r = await placements(
+      { a: 600 },
+      ({ doc, ref }) => {
+        const entries: Record<string, number | PDFRef> = { Im0: ref('a') }
+        for (let i = 0; i < 100; i += 1) entries[`J${i}`] = i
+        const shared = doc.context.register(doc.context.obj(entries))
+        return Array.from({ length: 100 }, () => ({
+          content: DRAW,
+          resources: { XObject: shared },
+        }))
+      },
+      { limits: { documentWork: 5_000 } },
+    )
+    expect(r.a).toEqual({ ppi: 300, placement: 'measured' })
+  })
+
+  it('assumes every image when one big /XObject dictionary is over the budget', async () => {
+    const started = Date.now()
+    const r = await placements(
+      { a: 600 },
+      ({ ref }) => {
+        const entries: Record<string, number | PDFRef> = { Im0: ref('a') }
+        for (let i = 0; i < 20_000; i += 1) entries[`J${i}`] = i
+        return [{ content: DRAW, resources: { XObject: entries } }]
+      },
+      { limits: { documentWork: 1_000 } },
+    )
+    expect(placementOf(r)?.placement).toBe('assumed-full-page')
+    expect(Date.now() - started).toBeLessThan(5_000)
+  })
+
+  it('assumes every image when many pages each reach many images exceed the budget', async () => {
+    const sizes = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`i${i}`, i + 1]))
+    const r = await placements(
+      sizes,
+      ({ doc, ref }) => {
+        const entries: Record<string, PDFRef> = {}
+        for (let i = 0; i < 60; i += 1) entries[`Im${i}`] = ref(`i${i}`)
+        const shared = doc.context.register(doc.context.obj(entries))
+        return Array.from({ length: 100 }, () => ({
+          content: 'q 144 0 0 144 0 0 cm /Im59 Do Q',
+          resources: { XObject: shared },
+        }))
+      },
+      { limits: { documentWork: 3_000 } },
+    )
+    for (const name of Object.keys(sizes))
+      expect(placementOf(r, name)?.placement).toBe('assumed-full-page')
+  })
+
+  it('assumes every image when pages whose objects cannot be read exhaust the budget', async () => {
+    const r = await placements(
+      { a: 600 },
+      ({ ref }) => [
+        { content: DRAW, images: { Im0: ref('a') } },
+        ...Array.from({ length: 1_000 }, () => ({
+          content: '',
+          pageEntries: { UserUnit: 'NotANumber' },
+        })),
+      ],
+      { limits: { documentWork: 500 } },
+    )
+    expect(placementOf(r)?.placement).toBe('assumed-full-page')
+  })
+
+  it('reads at most six entries of a form /Matrix, however long the array is', async () => {
+    const lookup = vi.spyOn(PDFArray.prototype, 'lookupMaybe')
+    try {
+      const r = await placements({ a: 600 }, ({ ref, form }) => [
+        {
+          content: 'q /F Do Q',
+          forms: {
+            F: form('/Im0 Do', {
+              Matrix: Array.from({ length: 100_000 }, () => 1),
+              Resources: { XObject: { Im0: ref('a') } },
+            }),
+          },
+        },
+      ])
+      expect(placementOf(r)?.placement).toBe('assumed-full-page')
+      expect(lookup.mock.calls.length).toBeLessThan(100)
+    } finally {
+      lookup.mockRestore()
+    }
+  })
+
+  it('charges an inflate that fails the full cap, so a few bombs exhaust the budget', async () => {
+    const r = await placements(
+      { a: 600 },
+      ({ ref, doc }) => {
+        const bomb = (): PDFRef =>
+          doc.context.register(
+            doc.context.stream(deflateSync(Buffer.alloc(MAX_CONTENT_BYTES + 1024)), {
+              Filter: 'FlateDecode',
+            }),
+          )
+        return [
+          { content: DRAW, images: { Im0: ref('a') } },
+          { content: '', contentRef: bomb() },
+          { content: '', contentRef: bomb() },
+        ]
+      },
+      { limits: { documentScanBytes: MAX_CONTENT_BYTES + 100 } },
+    )
+    expect(placementOf(r)?.placement).toBe('assumed-full-page')
+  })
+
+  it('stops promptly when the signal aborts inside the page loop', async () => {
+    const controller = new AbortController()
+    const doc = await PDFDocument.create()
+    const image = await doc.embedJpg(await flat(100, 100))
+    for (let i = 0; i < 3; i += 1) {
+      const page = doc.addPage([100, 100])
+      page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: image.ref } }))
+    }
+    const reloaded = await PDFDocument.load(await doc.save())
+    controller.abort()
+    expect(() =>
+      measurePlacements(reloaded, findImages(reloaded), { signal: controller.signal }),
+    ).toThrow()
+  })
+})
+
+/** A document whose page tree is `levels` Pages nodes over one leaf drawing the image; see `shape`. */
+async function treeDocument(
+  shape: 'dag' | 'chain' | 'cycle',
+  levels: number,
+): Promise<{ doc: PDFDocument; images: ReturnType<typeof findImages> }> {
+  const doc = await PDFDocument.create()
+  const image = await doc.embedJpg(await flat(600, 600))
+  const leaf = doc.addPage([612, 792])
+  leaf.node.set(PDFName.of('Contents'), doc.context.register(doc.context.stream(DRAW)))
+  leaf.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: image.ref } }))
+  let child: PDFRef = leaf.ref
+  const nodes: PDFRef[] = []
+  for (let i = 0; i < levels; i += 1) {
+    const node = doc.context.obj({
+      Type: 'Pages',
+      Kids: [child, ...(shape === 'dag' ? [child] : [])],
+    })
+    child = doc.context.register(node)
+    nodes.push(child)
+  }
+  if (shape === 'cycle') {
+    const first = doc.context.lookup(nodes[0] as PDFRef, PDFDict)
+    first.set(PDFName.of('Kids'), doc.context.obj([leaf.ref, child]))
+  }
+  doc.catalog.set(PDFName.of('Pages'), child)
+  const reloaded = await PDFDocument.load(await doc.save())
+  return { doc: reloaded, images: findImages(reloaded) }
+}
+
+describe('measurePlacements — the page tree is walked, not expanded', () => {
+  it('returns at once for a shared-subtree page tree 25 levels deep, every image assumed', async () => {
+    const { doc, images } = await treeDocument('dag', 25)
+    const started = Date.now()
+    const out = measurePlacements(doc, images)
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(out.get(images[0]?.ref.tag ?? '')?.placement).toBe('assumed-full-page')
+  })
+
+  it('refuses a cyclic page tree', async () => {
+    const { doc, images } = await treeDocument('cycle', 3)
+    expect(measurePlacements(doc, images).get(images[0]?.ref.tag ?? '')?.placement).toBe(
+      'assumed-full-page',
+    )
+  })
+
+  it('refuses a tree deeper than the depth cap, and still measures one within it', async () => {
+    const deep = await treeDocument('chain', 12)
+    const tag = deep.images[0]?.ref.tag ?? ''
+    expect(
+      measurePlacements(deep.doc, deep.images, { limits: { maxTreeDepth: 5 } }).get(tag)?.placement,
+    ).toBe('assumed-full-page')
+    expect(measurePlacements(deep.doc, deep.images).get(tag)).toEqual({
+      ppi: 300,
+      placement: 'measured',
+    })
+  })
+
+  it('refuses a document over the page cap', async () => {
+    const r = await placements(
+      { a: 600 },
+      ({ ref }) => Array.from({ length: 3 }, () => ({ content: DRAW, images: { Im0: ref('a') } })),
+      { limits: { maxPages: 2 } },
+    )
+    expect(placementOf(r)?.placement).toBe('assumed-full-page')
+  })
+
+  it('refuses a node reached twice even when every cap is respected', async () => {
+    const { doc, images } = await treeDocument('chain', 1)
+    const root = doc.catalog.lookup(PDFName.of('Pages'), PDFDict)
+    const kid = root.lookup(PDFName.of('Kids'), PDFArray).get(0)
+    root.set(PDFName.of('Kids'), doc.context.obj([kid, kid]))
+    expect(measurePlacements(doc, images).get(images[0]?.ref.tag ?? '')?.placement).toBe(
+      'assumed-full-page',
+    )
+  })
+
+  it('refuses a malformed node (a kid that is not a dictionary)', async () => {
+    const { doc, images } = await treeDocument('chain', 1)
+    const root = doc.catalog.lookup(PDFName.of('Pages'), PDFDict)
+    root.set(PDFName.of('Kids'), doc.context.obj([42]))
+    expect(measurePlacements(doc, images).get(images[0]?.ref.tag ?? '')).toEqual({
+      ppi: 0,
+      placement: 'assumed-full-page',
+    })
+  })
+
+  it('measures a multi-level tree, inheriting /Resources and /MediaBox down the path', async () => {
+    const doc = await PDFDocument.create()
+    const image = await doc.embedJpg(await flat(600, 600))
+    const leaf = doc.addPage()
+    leaf.node.set(PDFName.of('Contents'), doc.context.register(doc.context.stream(DRAW)))
+    leaf.node.delete(PDFName.of('MediaBox'))
+    leaf.node.delete(PDFName.of('Resources'))
+    const middle = doc.context.register(
+      doc.context.obj({
+        Type: 'Pages',
+        Kids: [leaf.ref],
+        MediaBox: [0, 0, 144, 144],
+        Resources: { XObject: { Im0: image.ref } },
+      }),
+    )
+    const root = doc.context.register(doc.context.obj({ Type: 'Pages', Kids: [middle] }))
+    doc.catalog.set(PDFName.of('Pages'), root)
+    const reloaded = await PDFDocument.load(await doc.save())
+    const images = findImages(reloaded)
+    const tag = images[0]?.ref.tag ?? ''
+    expect(measurePlacements(reloaded, images).get(tag)).toEqual({
+      ppi: 300,
+      placement: 'measured',
+    })
+    // the inherited 2 in MediaBox also drives the fallback for an undrawn image
+    leaf.node.set(PDFName.of('Contents'), doc.context.register(doc.context.stream('')))
+    const undrawn = await PDFDocument.load(await reloaded.save())
+    const found = findImages(undrawn)
+    expect(measurePlacements(undrawn, found).get(found[0]?.ref.tag ?? '')?.placement).toBe(
+      'measured',
+    )
+  })
+})
+
+describe('measurePlacements — edge figures', () => {
+  it('records ppi 0 (not nothing) when chained cm overflow the drawn size', async () => {
+    const r = await placements({ a: 600 }, ({ ref }) => [
+      {
+        content: `q ${BIG_CM} ${BIG_CM} ${BIG_CM} ${BIG_CM} ${BIG_CM} ${BIG_CM} /Im0 Do Q`, // 1e360 overflows
+        images: { Im0: ref('a') },
+      },
+    ])
+    expect(placementOf(r)).toEqual({ ppi: 0, placement: 'measured' })
+  })
+
+  it("uses the page's real geometry (its UserUnit) for a poisoned page, unit 1 only when UserUnit is bad", async () => {
+    const poisoned = { Resources: { XObject: 5 } } // a wrong-typed /XObject: pdf-lib throws reading it
+    const withUnit = await placements({ a: 1700 }, () => [
+      { content: '', userUnit: 2, pageEntries: poisoned as never, resources: { XObject: 5 } },
+    ])
+    // 612x792 pt at unit 2 is 17 x 22 in: 1700 px / 22 in on the longer side is 77 ppi
+    expect(ppi(withUnit.a)).toBe(77)
+    const badUnit = await placements({ a: 1700 }, () => [
+      { content: '', pageEntries: { UserUnit: 'x' }, resources: { XObject: 5 } },
+    ])
+    expect(ppi(badUnit.a)).toBe(155) // unit 1: 1700 / 11 in
+  })
+
+  it('takes the lowest full-page figure over several poisoned pages', async () => {
+    const r = await placements({ a: 1000 }, () => [
+      { content: '', size: [612, 792], resources: { XObject: 5 } },
+      { content: '', size: [288, 1008], resources: { XObject: 5 } },
+    ])
+    expect(ppi(r.a)).toBe(71) // 1000 px over the 14 in side of the second page
+  })
+
+  /** A one-page document with an undrawn image whose page is edited in memory (pdf-lib cannot write 1e-323). */
+  async function editedPage(edit: (page: PDFDict) => void): Promise<ImagePlacement | undefined> {
+    const doc = await PDFDocument.create()
+    const image = await doc.embedJpg(await flat(612, 612))
+    const page = doc.addPage([612, 792])
+    page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: image.ref } }))
+    const reloaded = await PDFDocument.load(await doc.save())
+    edit(reloaded.getPages()[0]?.node as PDFDict)
+    const found = findImages(reloaded)
+    return measurePlacements(reloaded, found).get(found[0]?.ref.tag ?? '')
+  }
+
+  it('treats a page box too small to invert as unreadable (the default page), never non-finite', async () => {
+    const placement = await editedPage((node) =>
+      node.set(PDFName.of('MediaBox'), PDFArray.withContext(node.context)),
+    )
+    expect(ppi(placement)).toBe(56) // unreadable box: the 612 x 792 default; 612 px over its 11 in side
+    const tiny = await editedPage((node) => {
+      const box = PDFArray.withContext(node.context)
+      for (const n of [0, 0, 1e-323, 1e-323]) box.push(node.context.obj(n))
+      node.set(PDFName.of('MediaBox'), box)
+    })
+    expect(ppi(tiny)).toBe(56)
+  })
+
+  it('never reports a non-finite full-page figure (a UserUnit that underflows the page)', async () => {
+    const placement = await editedPage((node) =>
+      node.set(PDFName.of('UserUnit'), node.context.obj(1e-320)),
+    )
+    expect(placement).toEqual({ ppi: 0, placement: 'assumed-full-page' })
   })
 })

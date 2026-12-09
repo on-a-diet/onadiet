@@ -123,7 +123,6 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
         images,
         request.signal === undefined ? {} : { signal: request.signal },
       ),
-      minPpi !== undefined,
     )
     const slimmableBytes = pdfLevers.reduce((sum, lever) => sum + lever.image.bytes, 0)
     const fixedBytes = Math.max(0, input.length - slimmableBytes)

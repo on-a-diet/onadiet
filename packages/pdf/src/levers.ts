@@ -8,9 +8,10 @@
  * variants of the same operating point are identical.
  *
  * Each lever carries the image's effective resolution (from {@link measurePlacements}) so the search can
- * keep it above the plan's readability minimum. The pixel size that resolution rests on comes from the decoded
- * raster, never from the image dictionary: an image whose dictionary disagrees with its pixels is left
- * untouched, and so is one with no placement when a readability minimum applies.
+ * keep it above the plan's readability minimum. Only a measured placement gives a real figure; an assumed or
+ * missing one gives `0` (unknown), which under a minimum allows full-size re-encoding only. The pixel size
+ * that resolution rests on comes from the decoded raster, never from the image dictionary: an image whose
+ * dictionary disagrees with its pixels is left untouched on every plan.
  *
  * Only {@link PdfImage.slimmable} images (single-filter DCTDecode, Device or ICC-based gray/RGB, no decode parameters,
  * mask, or decode remap) are handled —
@@ -44,7 +45,6 @@ export async function buildImageLevers(
   metric: QualityMetric,
   signal?: AbortSignal,
   placements: ReadonlyMap<string, ImagePlacement> = new Map(),
-  requirePlacement = false,
 ): Promise<PdfImageLever[]> {
   const levers: PdfImageLever[] = []
   for (const image of images) {
@@ -75,7 +75,6 @@ export async function buildImageLevers(
     }
 
     const placement = placements.get(image.ref.tag)
-    if (placement === undefined && requirePlacement) continue // a readability minimum applies but is unmeasurable
     levers.push({
       image,
       raster,
@@ -83,7 +82,7 @@ export async function buildImageLevers(
       lever: {
         id: image.ref.tag,
         originalBytes: image.bytes,
-        ...(placement !== undefined ? { ppi: placement.ppi } : {}),
+        ppi: placement?.placement === 'measured' ? placement.ppi : 0, // 0: unknown, so never downscaled under a minimum
         evaluate,
       },
     })
