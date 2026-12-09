@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>onadiet banner</title>
+    <style>
+      :root {
+        --paper: #131109;
+        --ink: #f4efe3;
+        --red: #ff5a4d;
+        --sans:
+          ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+      }
+      /* One design for 1200x630 and 1280x640: everything sits in a centred 1000x480 safe area. */
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .safe {
+        width: 1000px;
+        height: 480px;
+        display: flex;
+        align-items: center;
+        gap: 64px;
+      }
+      img {
+        width: 300px;
+        height: 300px;
+        flex: none;
+        border-radius: 56px;
+      }
+      .wm {
+        font-size: 112px;
+        font-weight: 850;
+        letter-spacing: -0.03em;
+        line-height: 1;
+      }
+      .wm b {
+        color: var(--red);
+      }
+      .claim {
+        margin-top: 24px;
+        font-size: 44px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        line-height: 1.15;
+      }
+      .facts {
+        margin-top: 24px;
+        font-size: 26px;
+        line-height: 1.4;
+        opacity: 0.72;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="safe">
+      <img src="../../../site/assets/onadiet-mark.png" alt="" />
+      <div>
+        <div class="wm">on<b>a</b>diet</div>
+        <div class="claim">Put your files on a diet.</div>
+        <div class="facts">
+          PDFs, images and folders &middot; on your machine &middot; no uploads &middot; never
+          overwrites the original
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

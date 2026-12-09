@@ -1,0 +1,76 @@
+// Small, honest HTML helpers shared by build-llms.mjs and check-site.mjs.
+//
+// Known limits: this is a tag scanner, not an HTML parser. It handles attribute order, single or
+// double or missing quotes, self-closing or not, and `>` inside quoted values. It does not handle
+// tags assembled by scripts, CDATA, or markup the site does not use. Comments and <script> bodies
+// are removed before tags are scanned, so a commented-out tag is ignored.
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+
+export function decodeEntities(s) {
+  return s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, dec, hex, name) => {
+    if (dec) return String.fromCodePoint(Number(dec))
+    if (hex) return String.fromCodePoint(parseInt(hex, 16))
+    return Object.hasOwn(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()] : m
+  })
+}
+
+/** JSON-LD script bodies, in document order (raw text, not parsed). */
+export function jsonLdBlocks(html) {
+  const out = []
+  const re =
+    /<script\b[^>]*\btype\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script\s*>/gi
+  for (const m of html.matchAll(re)) out.push(m[1])
+  return out
+}
+
+function stripNonMarkup(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+}
+
+const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
+
+/** Every `<name ...>` tag as a lowercase-keyed attribute map. */
+export function tags(html, name) {
+  const re = new RegExp(`<${name}\\b((?:[^>"']|"[^"]*"|'[^']*')*)>`, 'gi')
+  const out = []
+  for (const m of stripNonMarkup(html).matchAll(re)) {
+    const attrs = {}
+    for (const a of m[1].matchAll(ATTR)) {
+      const key = a[1].toLowerCase()
+      if (!Object.hasOwn(attrs, key)) attrs[key] = decodeEntities(a[2] ?? a[3] ?? a[4] ?? '')
+    }
+    out.push(attrs)
+  }
+  return out
+}
+
+/** Values of every <meta> whose `property` or `name` equals `key`. */
+export function metaValues(html, key) {
+  return tags(html, 'meta')
+    .filter((a) => a.property === key || a.name === key)
+    .map((a) => a.content ?? '')
+}
+
+export function titles(html) {
+  const out = []
+  for (const m of stripNonMarkup(html).matchAll(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/gi)) {
+    out.push(decodeEntities(m[1]).replace(/\s+/g, ' ').trim())
+  }
+  return out
+}
+
+export function canonicals(html) {
+  return tags(html, 'link')
+    .filter((a) => (a.rel ?? '').toLowerCase().split(/\s+/).includes('canonical'))
+    .map((a) => a.href ?? '')
+}
+
+/** A page's title, description and canonical URL (first of each; the gate enforces uniqueness). */
+export function pageInfo(html) {
+  return {
+    title: titles(html)[0] ?? '',
+    description: (metaValues(html, 'description')[0] ?? '').replace(/\s+/g, ' ').trim(),
+    canonical: canonicals(html)[0] ?? '',
+  }
+}
