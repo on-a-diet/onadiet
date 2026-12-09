@@ -220,7 +220,8 @@ export function formatFolderBudget(
     return (
       `${inputDir}: ${formatBytes(budget)} budget infeasible — the smallest this plan-sweep reaches is ` +
       `${formatBytes(totals.outputBytes)} (raise the budget to ~${formatBytes(totals.outputBytes)}; ` +
-      `a finer per-file pass may do better)\n`
+      `a finer per-file pass may do better)` +
+      `${totals.failed > 0 ? `; ${totals.failed} file(s) failed to read or write` : ''}\n`
     )
   }
   if (result.kind === 'overran') {

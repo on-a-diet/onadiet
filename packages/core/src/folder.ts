@@ -205,7 +205,7 @@ export function aggregateFolder(entries: readonly FolderFileEntry[]): FolderMani
   }
   for (const e of entries) {
     totals[e.action] += 1
-    if (e.failed === true) totals.failed += 1
+    if (e.action === 'skipped' && e.failed === true) totals.failed += 1
     if (e.action === 'skipped') continue
     totals.files += 1
     totals.inputBytes += e.inputBytes

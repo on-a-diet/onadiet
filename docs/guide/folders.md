@@ -218,9 +218,11 @@ Folder mode holds every single-file safety invariant, plus the folder-specific o
    never dereferenced. Special files (FIFO / device / socket) are skipped too — a read would block.
 7. **Untrusted input is hostile** — the per-file adapters cap decode resources (pixel caps, etc.); the walk
    bounds depth and total-entry-count (so an all-directory fan-out can't hang) and never follows out of the
-   tree. Degradation is per file: an unreadable file/dir, a write failure, or a throwing adapter is recorded
-   (skipped/refused) and the run continues — one bad file never aborts the whole tree. An unreadable file or a
-   failed stage/write is flagged `failed` and makes the finished run exit 2, so a script cannot mistake it for success.
+   tree (a tree deeper or larger than those bounds is truncated, not reported). Degradation is per file: an
+   unreadable file, an unreadable directory, a write failure, or a throwing adapter is recorded
+   (skipped/refused) and the run continues — one bad file never aborts the whole tree. An unreadable file or
+   directory (listed as `dir/` with reason `unreadable directory`) or a failed stage/write is flagged `failed`
+   and makes the finished run exit 2, so a script cannot mistake it for success.
 8. **Refuse-or-warn survives per file** — a signed/form PDF inside a folder is still refused (not silently
    rewritten); it's reported in the manifest and copied through untouched unless `--force`.
 

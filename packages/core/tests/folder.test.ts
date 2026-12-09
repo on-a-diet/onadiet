@@ -180,6 +180,11 @@ describe('aggregateFolder', () => {
     expect(aggregateFolder([]).totals.failed).toBe(0)
   })
 
+  it('does not count failed on a non-skipped entry (failed is a subset of skipped)', () => {
+    const m = aggregateFolder([entry({ path: 'a.png', action: 'copied', failed: true })])
+    expect(m.totals.failed).toBe(0)
+  })
+
   it('is safe on an empty folder (no divide-by-zero)', () => {
     const m = aggregateFolder([])
     expect(m.totals.files).toBe(0)

@@ -129,7 +129,7 @@ describe('runFolder — walk safety', () => {
     expect(readCalls).toBe(1) // read only the regular file, never the FIFO
   })
 
-  it('continues past an unreadable subdirectory (one bad dir ≠ whole run)', async () => {
+  it('records an unreadable subdirectory as a failure and continues (one bad dir ≠ whole run)', async () => {
     const ports = makePorts({
       children: {
         '/in': [entry('a.png', 'file'), entry('bad', 'dir')],
@@ -139,7 +139,13 @@ describe('runFolder — walk safety', () => {
       readDirFail: ['/in/bad'],
     })
     const m = await runFolder(ports, opts(), slimTo('x'))
-    expect(m.files.map((f) => f.path)).toEqual(['a.png']) // bad subtree dropped, run survives
+    expect(m.files.map((f) => f.path)).toEqual(['bad/', 'a.png']) // run survives; unreadable dirs are listed first
+    expect(m.files[0]).toMatchObject({
+      action: 'skipped',
+      reason: 'unreadable directory',
+      failed: true,
+    })
+    expect(m.totals.failed).toBe(1)
   })
 
   it('emits files in deterministic (sorted) order regardless of readdir order', async () => {

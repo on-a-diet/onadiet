@@ -247,13 +247,21 @@ const skippedEntry = (p: {
   ...(p.failed === true ? { failed: true as const } : {}),
 })
 
+/** The walk's result: regular files plus the directories whose listing failed (permissions, a race). */
+interface Walk {
+  readonly files: string[]
+  /** Relative directory paths (`''` = the root) whose `readDir` threw; their contents were not visited. */
+  readonly unreadableDirs: string[]
+}
+
 /**
- * Recursively collect regular-file paths relative to `root` (POSIX `/`), skipping symlinks and special
- * files; depth and total-entry count are bounded so a hostile tree can't hang or OOM the run. Exported as
- * {@link listFiles} so `weigh`/`check` share the same hardened walk as `slim`.
+ * Recursively walk `root`, collecting regular-file paths relative to it (POSIX `/`) and the directories that
+ * could not be listed. Symlinks and special files are skipped; depth and total-entry count are bounded so a
+ * hostile tree can't hang or OOM the run.
  */
-export async function listFiles(ports: CliPorts, root: string): Promise<string[]> {
+async function walkTree(ports: CliPorts, root: string): Promise<Walk> {
   const files: string[] = []
+  const unreadableDirs: string[] = []
   let visited = 0 // every entry seen (files AND dirs) — bounds an all-directory fan-out, not just files
   async function recurse(rel: string, depth: number): Promise<void> {
     if (depth > MAX_DEPTH || visited >= MAX_ENTRIES) return
@@ -261,7 +269,8 @@ export async function listFiles(ports: CliPorts, root: string): Promise<string[]
     try {
       entries = await ports.readDir(rel === '' ? root : join(root, rel))
     } catch {
-      return // an unreadable subdir (permissions, a race) is skipped, not fatal — one bad dir ≠ whole run
+      unreadableDirs.push(rel) // recorded, not fatal — one bad dir must not abort the run, but must not vanish
+      return
     }
     for (const e of entries) {
       if (visited >= MAX_ENTRIES) return
@@ -274,7 +283,16 @@ export async function listFiles(ports: CliPorts, root: string): Promise<string[]
   }
   await recurse('', 0)
   files.sort() // deterministic manifest order regardless of readdir order
-  return files
+  unreadableDirs.sort()
+  return { files, unreadableDirs }
+}
+
+/**
+ * The sorted regular-file paths under `root`, from the same hardened walk `slim` uses, so `weigh`/`check`
+ * see the same tree. An unreadable directory contributes no files here (`slim` additionally reports it).
+ */
+export async function listFiles(ports: CliPorts, root: string): Promise<string[]> {
+  return (await walkTree(ports, root)).files
 }
 
 /**
@@ -298,12 +316,19 @@ export async function runFolder(
   opts: FolderOptions,
   decide: DecideFile,
 ): Promise<FolderManifest> {
-  const files = await listFiles(ports, opts.inputDir)
+  const { files, unreadableDirs } = await walkTree(ports, opts.inputDir)
   const planned = await mapPool(files, opts.concurrency ?? 1, (rel) =>
     planFile(ports, opts, decide, rel),
   )
 
-  const entries: FolderFileEntry[] = []
+  const entries: FolderFileEntry[] = unreadableDirs.map((dir) =>
+    skippedEntry({
+      path: `${dir === '' ? '.' : dir}/`,
+      inputBytes: 0,
+      reason: 'unreadable directory',
+      failed: true,
+    }),
+  )
   const seenOutputs = new Set<string>() // one output name → one input; sorted-first claims it
   for (const p of planned) {
     if (p.kind === 'skip') {
