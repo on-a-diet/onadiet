@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { OnadietError } from '@onadiet/core'
-import type { FormatAdapter, ImageCodec, QualityMetric } from '@onadiet/core'
+import type { DietPlan, FormatAdapter, ImageCodec, QualityMetric } from '@onadiet/core'
 import { gradientRaster, perturbRaster } from './rasters'
 
 /** Every {@link QualityMetric} must pass this. */
@@ -128,6 +128,14 @@ export function runFormatAdapterConformance(
     it('returns an honest failure (not a throw) when slimming an unsupported input', async () => {
       const result = await adapter.slim(invalid, { plan: 'balanced' })
       expect(result.outcome.ok).toBe(false)
+      expect(result.output).toBeNull()
+    })
+
+    it('returns an UNKNOWN_PLAN failure (not a throw) for a plan it does not know', async () => {
+      // Library callers can pass any string; the CLI validates first, so only this suite holds the contract.
+      const result = await adapter.slim(await makeValid(), { plan: 'not-a-plan' as DietPlan })
+      expect(result.outcome.ok).toBe(false)
+      if (!result.outcome.ok) expect(result.outcome.reason).toBe('UNKNOWN_PLAN')
       expect(result.output).toBeNull()
     })
   })
