@@ -102,12 +102,13 @@ were updated. See [the readability floor](./guide/pdf.md#the-readability-floor).
   log); the README `--to 5mb` and `--to 6mb` transcripts are recorded runs of the published 0.1.1 release and will
   be re-recorded with the next release.
 
-**Shell tab completion, in progress.** `diet completion <zsh|bash>` prints a completion script generated from one
+**Shell tab completion, shipped.** `diet completion <zsh|bash>` prints a completion script generated from one
 declarative CLI spec (`packages/cli/src/spec.ts`: verbs, flags, value kinds, descriptions, applicable verbs). A
 drift test keeps the spec and the argument parser in step in both directions. Follow-ups:
 
 - Render `--help` from the same spec, so the help text cannot drift from the parser either.
-- Completion for fish and PowerShell.
+- Completion for fish and PowerShell. Only zsh and bash are supported, so a Homebrew formula that asks for fish
+  completion would fail.
 
 ## Decisions locked
 
@@ -671,3 +672,23 @@ levels. Saving now passes `addDefaultPage: false`, so it never counts pages (and
 one). The signature check walked form fields the same way; it now visits each field once. Both have tests that fail
 on the old code without timing anything: one asserts the page count is never asked for during a slim, the other
 counts field lookups.
+
+**Shell tab completion (found by a review of the completion change, 2026-12-09).** Fixed in-phase: zsh without
+`compinit` now prints a hint instead of failing on `compdef`; bash fills file and directory lists line by line, so
+names with pattern characters are no longer glob-expanded; the drift test checks each flag's value kind and every
+enum value; CI installs zsh and fails, rather than skips, when a shell is missing; `--timeout` is no longer
+completed for `weigh`, which ignores it. **Deferred:**
+
+- _low_ · files are still offered after the first positional argument (zsh could use `2:path:_files`; bash needs
+  positional counting). Fix with the next completion change.
+- _low_ · the parser silently accepts flags that do not apply to a command, for example
+  `diet completion bash --json`. Decide whether the parser should reject them using the spec, which would also check each command's
+  applicable flags against `run.ts`. Fix with the `--out` applicability change.
+- _medium_ · no full pty-driven zsh completion test; the zsh script is only parsed, loaded with and without
+  `compinit`, and checked for registration. Partly covered now; the remainder when a pty test harness exists.
+- _low_ · `FORMAT_VALUES` is not checked for exhaustiveness against `FormatRequest`. Fix with the next completion
+  change.
+- _low_ · zsh does not offer `--include` or `--exclude` a second time, though the parser accepts repeats (the
+  `'*--include...'` form of the spec). Fix with the next completion change.
+- _low_ (docs) · macOS Terminal starts bash as a login shell, so the bash install line belongs in `~/.bash_profile`
+  there. Fix with the next docs pass.

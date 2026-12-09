@@ -14,7 +14,8 @@ frozen history up to 0.1.1; new entries go here.
   completes the commands, the options for the command being typed, the `--plan` and `--format` values, and paths. A
   missing or unknown shell is a usage error (exit 3) that names the valid shells. `completion` is now a command word,
   so slim a file named `completion` with `diet ./completion`. The scripts are generated from one declarative
-  description of the CLI that a test keeps in step with the argument parser.
+  description of the CLI that a test keeps in step with the argument parser. For library users, `COMMANDS` and the
+  `Command` type now include `'completion'`, so an exhaustive `switch` over `Command` needs a new case.
 - **`onadiet`, `@onadiet/pdf`, `@onadiet/core`:** a readability floor for PDF page images. The lossy plans never
   downscale a page image below a minimum effective resolution, measured at the size the image is drawn on the page:
   `lowcarb` 200 ppi, `balanced` 150, `keto` 120 (`cleanse` and `crash` have none), so small print stays legible. An

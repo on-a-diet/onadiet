@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { completionScript } from '../src/completion'
 import { parseArgs } from '../src/index'
 import { run } from '../src/run'
-import { FLAGS, SHELLS, VERB_COMMANDS } from '../src/spec'
+import { FLAGS, SHELLS, VERBS, flagsFor } from '../src/spec'
 import type { CliPorts } from '../src/ports'
 import { findShell } from './shells'
 
@@ -75,13 +75,8 @@ describe.skipIf(ZSH === undefined)('zsh script, loaded', () => {
 })
 
 describe('generated scripts', () => {
-  it('are deterministic and mention every flag and verb', () => {
-    for (const shell of SHELLS) {
-      const script = completionScript(shell)
-      expect(completionScript(shell)).toBe(script)
-      for (const flag of FLAGS.flatMap((f) => f.names)) expect(script).toContain(flag)
-      for (const verb of VERB_COMMANDS) expect(script).toContain(verb)
-    }
+  it('are deterministic', () => {
+    for (const shell of SHELLS) expect(completionScript(shell)).toBe(completionScript(shell))
   })
 
   it('zsh has the compdef header, an _arguments spec per flag name, and quotes the descriptions', () => {
@@ -131,6 +126,14 @@ describe.skipIf(BASH === undefined)('bash completion, driven', () => {
     expect(bashComplete(['diet', '--plan', 'k'])).toEqual(['keto'])
     expect(bashComplete(['diet', '--format', 'w'])).toEqual(['webp'])
     expect(bashComplete(['diet', 'plan', 'a.pdf', '--plan', 'c'])).toEqual(['cleanse', 'crash'])
+  })
+
+  it('offers exactly the spec flags of each verb', () => {
+    for (const verb of VERBS) {
+      const words = verb.name === 'slim' ? ['diet', '-'] : ['diet', verb.name, '-']
+      const expected = flagsFor(verb.name).flatMap((f) => f.names)
+      expect(bashComplete(words).sort(), verb.name).toEqual([...expected].sort())
+    }
   })
 
   it('completes flags, narrowed to the verb', () => {

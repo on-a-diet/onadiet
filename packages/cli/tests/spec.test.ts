@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { DIET_PLANS } from '@onadiet/core'
 import { parseArgs } from '../src/index'
-import { FLAGS, VERBS, VERB_COMMANDS, flagsFor, type FlagValue } from '../src/spec'
+import { FLAGS, SHELLS, VERBS, VERB_COMMANDS, flagsFor, type FlagValue } from '../src/spec'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -117,6 +117,18 @@ describe('cli spec shape', () => {
     expect(flagsFor('weigh').some((f) => f.names.includes('--timeout'))).toBe(false)
     expect(flagsFor('slim').some((f) => f.names.includes('--timeout'))).toBe(true)
     expect(flagsFor('plan').some((f) => f.names.includes('--timeout'))).toBe(true)
+  })
+
+  it('keeps every word a completion script prints to plain lowercase letters, digits and hyphens', () => {
+    const words = [
+      ...FLAGS.flatMap((flag) => [
+        ...flag.names,
+        ...(flag.value.kind === 'enum' ? flag.value.values : []),
+      ]),
+      ...VERBS.map((verb) => verb.name),
+      ...SHELLS,
+    ]
+    for (const word of words) expect(word).toMatch(/^-{0,2}[a-z][a-z0-9-]*$/)
   })
 
   it('keeps descriptions to one short plain line', () => {

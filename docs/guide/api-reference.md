@@ -193,7 +193,7 @@ separate `@onadiet/core` install (the engine is bundled into `onadiet`). For emb
 
 - **`run(argv: readonly string[], ports: CliPorts): Promise<RunResult>`** — parse + dispatch + write; **always resolves** (never rejects). `RunResult` = `{ code: number; output: string }`.
 - **`nodePorts: CliPorts`** — the real Node fs implementation. Inject your own `CliPorts` to run hermetically.
-- **`parseArgs(argv): Parsed`** — the pure argv parser; `Parsed` (including `{ kind: 'completion', shell }`), `Options`, `RunCommand`, `COMMANDS`, `Command`, `HELP` are exported too.
+- **`parseArgs(argv): Parsed`** — the pure argv parser; `Parsed` (including `{ kind: 'completion', shell }`), `Options`, `RunCommand`, `COMMANDS`, `Command` (both include `'completion'`, so an exhaustive `switch` over `Command` needs a case for it), `HELP` are exported too.
 
 ## Error codes
 

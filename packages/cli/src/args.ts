@@ -162,7 +162,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     } else if (arg === '--format') {
       const value = argv[++i]
       if (value === undefined || !isFormat(value)) {
-        return usageError('--format must be one of: keep, auto, jpeg, png, webp, avif.')
+        return usageError(`--format must be one of: ${FORMAT_VALUES.join(', ')}.`)
       }
       format = value
     } else if (arg.startsWith('-')) {

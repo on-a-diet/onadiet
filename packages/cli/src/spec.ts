@@ -2,7 +2,7 @@
  * The declarative `diet` command-line spec: the verbs, the shells we can complete for, and every flag the
  * parser accepts, each with its value kind, a one-line description and the verbs it applies to. Pure data, no
  * I/O. The completion scripts are generated from it (`completion.ts`), and a test keeps it and the parser
- * (`args.ts`) from drifting apart. See `README.md` beside this file.
+ * (`args.ts`) from drifting apart. See `packages/cli/README.md`.
  */
 import { DIET_PLANS } from '@onadiet/core'
 import type { FormatRequest } from '@onadiet/core'

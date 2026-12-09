@@ -1,7 +1,7 @@
 /**
  * Shell tab-completion scripts for `diet`, generated from the declarative spec in `spec.ts`. The scripts are
- * static text: every word comes from the spec, nothing from the user's input or environment, and every word is
- * quoted for its shell. Pure: it returns the script and the caller prints it.
+ * static text: every word comes from the spec, nothing from the user's input or environment, and a spec test
+ * keeps each word to plain lowercase letters, digits and hyphens. Pure: it returns the script and the caller prints it.
  */
 import {
   FLAGS,
@@ -109,7 +109,7 @@ complete -o filenames -F _diet diet onadiet
 
 /** The `case "$prev"` arm for a flag that takes a value; flags without one produce nothing. */
 function bashValueCase(flag: FlagSpec): string[] {
-  const pattern = flag.names.map((name) => `${name}`).join('|')
+  const pattern = flag.names.join('|')
   switch (flag.value.kind) {
     case 'none':
       return []
