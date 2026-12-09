@@ -380,24 +380,29 @@ describe('pdfAdapter.slim — readability floor', () => {
     expect(result.outcome.ok && result.outcome.readability?.assumedPlacements).toBe(1)
   })
 
-  it('does not let request.floor change the readability minimum', async () => {
-    const input = await scan300()
-    const result = await pdfAdapter.slim(input, { plan: 'keto', floor: 0 })
+  it('keeps the readability minimum under a non-zero request.floor', async () => {
+    const result = await pdfAdapter.slim(await scan300(), { plan: 'keto', floor: 0.5 })
     expect(await outputImageWidth(result.output)).toBeGreaterThanOrEqual(0.4 * SIZE)
+  })
+
+  it('drops the readability minimum when floorless (floor 0, what --force sends)', async () => {
+    const result = await pdfAdapter.slim(await scan300(), { plan: 'keto', floor: 0 })
+    expect(await outputImageWidth(result.output)).toBeLessThan(0.4 * SIZE)
+    expect(result.outcome.ok && result.outcome.readability).not.toHaveProperty('minPpi')
   })
 
   it('names the readability floor when it is what blocks the target', async () => {
     const input = await scan300()
     // The smallest keto output that keeps 120 ppi; a target a little under it is reachable only by
     // downscaling further (keto's 0.35 step is 105 ppi), so the readability floor is what blocks it.
-    const readable = await pdfAdapter.slim(input, { plan: 'keto', floor: 0 })
+    const readable = await pdfAdapter.slim(input, { plan: 'keto', floor: 0.01 })
     const target = Math.floor((readable.output as Uint8Array).length * 0.8)
-    const result = await pdfAdapter.slim(input, { plan: 'keto', floor: 0, targetBytes: target })
+    const result = await pdfAdapter.slim(input, { plan: 'keto', floor: 0.01, targetBytes: target })
     expect(result.outcome.ok).toBe(false)
     if (!result.outcome.ok) {
       expect(result.outcome.reason).toBe('TARGET_INFEASIBLE')
       expect(result.outcome.detail).toContain('keeping small print readable (≥ 120 ppi)')
-      expect(result.outcome.detail).not.toContain('--force')
+      expect(result.outcome.detail).toContain('--force')
     }
   })
 })

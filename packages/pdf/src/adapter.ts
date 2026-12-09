@@ -110,7 +110,8 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     const ladder = ladderForPlan(spec)
     const floor = request.floor ?? provisionalFloor(spec)
 
-    const minPpi = readabilityFloor(spec)
+    // Floorless (`floor: 0`, which the CLI's `--force` sends) drops the readability floor too, as `crash` does.
+    const minPpi = floor === 0 ? undefined : readabilityFloor(spec)
 
     const images = findImages(doc)
     const pdfLevers = await buildImageLevers(
@@ -146,7 +147,7 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
         'TARGET_INFEASIBLE',
         `Smallest while holding the ${spec.plan} quality floor${
           minPpi === undefined ? '' : ` and keeping small print readable (≥ ${minPpi} ppi)`
-        } is ~${result.totalBytes} bytes. Try a more aggressive plan (keto/crash) or a higher target.`,
+        } is ~${result.totalBytes} bytes. Try a more aggressive plan (keto/crash), no floor (--force), or a higher target.`,
       )
     }
     if (result.outcome === 'infeasible') {

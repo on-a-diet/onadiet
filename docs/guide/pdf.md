@@ -192,8 +192,8 @@ _why_:
 - **Structurally infeasible** — infeasible even floorless: the content is incompressible enough, or the
   fixed (non-image) bytes alone exceed the target, that this ladder can't reach it. Loosening the floor
   won't help, and the message says so rather than blaming the floor.
-- **Opt out** — the `crash` plan removes both floors to chase the target, still reporting the measured quality
-  drop honestly. An explicit `--force` (or `request.floor`) lowers only the SSIM floor.
+- **Opt out** — the `crash` plan, or `--force` on any plan (it sends a floorless `request.floor: 0`), removes
+  both floors to chase the target, still reporting the measured quality drop honestly.
 
 Because the size search is **pure** — it drives an injected codec and metric, with no I/O — the entire
 decision engine is unit-testable against a fake adapter with a known cost curve: convergence, floor
@@ -254,8 +254,8 @@ How it applies:
   candidates; nothing extra is encoded. When a byte target is unreachable only by going below the minimum, the
   outcome is `TARGET_INFEASIBLE`, and the message names the readability floor (for example "keeping small print
   readable (≥ 150 ppi)").
-- **`request.floor` and `--force` change only the SSIM floor.** The readability floor stays; choose `crash` to
-  remove it.
+- **Floorless lifts it too.** `--force` sends `request.floor: 0`, which removes both floors, as `crash` does. Any
+  other `request.floor` value changes only the SSIM floor, and the readability floor stays.
 - **PDF only.** Standalone images (`@onadiet/image`) and SVG have no readability floor yet.
 
 **How placement is measured.** onadiet reads each page's content stream (and the form XObjects it draws),
@@ -355,8 +355,8 @@ New to the tool? Start with [`./getting-started.md`](./getting-started.md).
   (no write).
 
 Common flags: `--plan`, `--to` / `--under` / `--goal`, `--out`, `--allow-signed`, `--json`, `--force`.
-Note that `--force` (and `--allow-signed`) proceeds on a signed PDF **and** drops the SSIM quality floor to `0`;
-the readability floor stays.
+Note that `--force` (and `--allow-signed`) proceeds on a signed PDF **and** drops the quality floors: the SSIM
+floor goes to `0` and the readability floor is lifted.
 
 For the complete command and flag reference, see [`./cli.md`](./cli.md). For the project overview, see the
 [root README](../../README.md).

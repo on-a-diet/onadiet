@@ -95,8 +95,8 @@ export interface SlimRequest {
   readonly plan: DietPlan
   /** Whole-file byte target; omit for plan-only (slim as far as the floor allows). */
   readonly targetBytes?: number
-  /** Override the plan's SSIM quality floor (0..1); `0` = floorless. PDF only: the plan's readability
-   * (minimum ppi) floor is separate and is not changed by this. */
+  /** Override the plan's SSIM quality floor (0..1). `0` = floorless (what `--force` sends): for a PDF it also
+   * lifts the plan's readability (minimum ppi) floor; any other value leaves that floor as the plan sets it. */
   readonly floor?: number
   /** Proceed on a signed PDF even though re-saving invalidates the signature. Default `false` = refuse. */
   readonly allowSigned?: boolean

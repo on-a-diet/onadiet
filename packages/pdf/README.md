@@ -108,8 +108,8 @@ deliberately not exported: they would leak pdf-lib types onto consumers.
       |
       v
  3. PLAN        resolvePlan(plan) -> ladder (qualities x scales) and quality floor
-      |         (request.floor overrides the plan's SSIM floor only; the plan's minimum
-      |          ppi, the readability floor, always applies)
+      |         (request.floor overrides the plan's SSIM floor; floor 0 is floorless
+      |          and also lifts the plan's minimum ppi, the readability floor)
       v
  4. FIND        every image XObject; keep only the eligible ones (next section)
       |         decode each eligible image once to a raster (kept for step 7)
@@ -305,7 +305,7 @@ only re-encoded. A successful slim reports `outcome.readability` (`minPpi` when 
 among the re-encoded images, and `assumedPlacements`). The full description is in the
 [PDF guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/pdf.md#the-readability-floor).
 
-Request fields this adapter reads: `plan`, `targetBytes`, `floor` (the SSIM floor only), `allowSigned`, `fast`, `signal`. `format` and
+Request fields this adapter reads: `plan`, `targetBytes`, `floor` (the SSIM floor; `0` also lifts the readability floor), `allowSigned`, `fast`, `signal`. `format` and
 `serialFormats` are for the image adapter and are ignored here.
 
 ## Every outcome and error

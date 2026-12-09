@@ -70,7 +70,7 @@ describe('formatSlim readability', () => {
 
   it('says there is no floor for crash', () => {
     expect(human(withReadability({ lowestPpi: 75, assumedPlacements: 0 }))).toContain(
-      'readability: no floor (crash); lowest image 75 ppi\n',
+      'readability: no floor; lowest image 75 ppi\n',
     )
   })
 

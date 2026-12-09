@@ -16,22 +16,22 @@ covers the common path; this is the exhaustive reference.
 
 ## Options
 
-| Flag                             | Applies to | Meaning                                                                                                                                                                                       |
-| -------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--to <size>`                    | file       | Target output size (`500kb`, `5mb`, `1.5mb`).                                                                                                                                                 |
-| `--to-each <size>`               | folder     | Per-file target.                                                                                                                                                                              |
-| `--to-total <size>`              | folder     | Whole-folder budget.                                                                                                                                                                          |
-| `--plan <p>`                     | all        | Quality plan: `cleanse` · `balanced` (default) · `lowcarb` (visually-lossless floor) · `keto` · `crash`.                                                                                      |
-| `--format <f>`                   | images     | `keep` · `auto` (pick best) · `jpeg` · `png` · `webp` · `avif`.                                                                                                                               |
-| `--out <dir>`                    | all        | Write output to a directory instead of next to the input.                                                                                                                                     |
-| `--force`                        | all        | Proceed on a signed/form PDF (**breaks the signature**) **and drop the perceptual-quality (SSIM) floor** (chases the size, may visibly degrade). Deliberate override — confirm with the user. |
-| `--json`                         | all        | Machine-readable receipt. Use it to report the real before/after.                                                                                                                             |
-| `--include` / `--exclude <glob>` | folder     | Filter which files are considered.                                                                                                                                                            |
-| `--no-copy-unknown`              | folder     | Don't copy files onadiet doesn't recognize.                                                                                                                                                   |
-| `--concurrency <n>`              | folder     | Parallel workers.                                                                                                                                                                             |
-| `--max-input <size>`             | all        | Skip inputs larger than this (fail-fast, no read).                                                                                                                                            |
-| `--timeout <ms>`                 | all        | Abort a slim that runs longer than this.                                                                                                                                                      |
-| `--fast`                         | all        | Encode once at the plan's quality; skip the size search (lower latency, no `--to`).                                                                                                           |
+| Flag                             | Applies to | Meaning                                                                                                                                                                      |
+| -------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--to <size>`                    | file       | Target output size (`500kb`, `5mb`, `1.5mb`).                                                                                                                                |
+| `--to-each <size>`               | folder     | Per-file target.                                                                                                                                                             |
+| `--to-total <size>`              | folder     | Whole-folder budget.                                                                                                                                                         |
+| `--plan <p>`                     | all        | Quality plan: `cleanse` · `balanced` (default) · `lowcarb` (visually-lossless floor) · `keto` · `crash`.                                                                     |
+| `--format <f>`                   | images     | `keep` · `auto` (pick best) · `jpeg` · `png` · `webp` · `avif`.                                                                                                              |
+| `--out <dir>`                    | all        | Write output to a directory instead of next to the input.                                                                                                                    |
+| `--force`                        | all        | Proceed on a signed/form PDF (**breaks the signature**) **and drop the quality floors** (chases the size, may visibly degrade). Deliberate override — confirm with the user. |
+| `--json`                         | all        | Machine-readable receipt. Use it to report the real before/after.                                                                                                            |
+| `--include` / `--exclude <glob>` | folder     | Filter which files are considered.                                                                                                                                           |
+| `--no-copy-unknown`              | folder     | Don't copy files onadiet doesn't recognize.                                                                                                                                  |
+| `--concurrency <n>`              | folder     | Parallel workers.                                                                                                                                                            |
+| `--max-input <size>`             | all        | Skip inputs larger than this (fail-fast, no read).                                                                                                                           |
+| `--timeout <ms>`                 | all        | Abort a slim that runs longer than this.                                                                                                                                     |
+| `--fast`                         | all        | Encode once at the plan's quality; skip the size search (lower latency, no `--to`).                                                                                          |
 
 ## `--json` receipt fields
 

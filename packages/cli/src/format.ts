@@ -106,7 +106,7 @@ function readabilityLine(readability: ReadabilityReport): string {
   // An image already below the minimum is only re-encoded at full size, so the lowest image can sit under it.
   const head =
     minPpi === undefined
-      ? `readability: no floor (crash); lowest image ${lowestPpi} ppi`
+      ? `readability: no floor; lowest image ${lowestPpi} ppi`
       : lowestPpi >= minPpi
         ? `readability: kept ≥ ${minPpi} ppi (lowest image ${lowestPpi} ppi)`
         : `readability: none downscaled below ${minPpi} ppi (lowest image ${lowestPpi} ppi, already below)`

@@ -60,24 +60,24 @@ The binary is **`diet`** (alias `onadiet`). Everything accepts `--json` for a st
 
 ### Options
 
-| Flag(s)                                | Argument                                  | Meaning                                                                                              |
-| -------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `--to` / `--under` / `--goal`          | size                                      | Whole-file byte target (single file). On a folder → usage error.                                     |
-| `--to-each`                            | size                                      | Folder: per-file byte target.                                                                        |
-| `--to-total`                           | size                                      | Folder: whole-tree budget (sweeps for the gentlest plan that fits).                                  |
-| `--max`                                | size                                      | `check`: per-file budget.                                                                            |
-| `--max-total`                          | size                                      | `check`: whole-tree budget (also a single file's budget).                                            |
-| `--plan`                               | `cleanse\|balanced\|lowcarb\|keto\|crash` | Quality plan (default `balanced`).                                                                   |
-| `--format`                             | `keep\|auto\|jpeg\|png\|webp\|avif`       | Image output format (default `keep`; ignored for PDFs).                                              |
-| `--fast`                               | —                                         | Encode once at the plan's nominal quality; skip the size search. Mutually exclusive with any target. |
-| `--max-input`                          | size (>0)                                 | Skip/reject any input larger than this (stat-based, before reading — a memory guard).                |
-| `--timeout`                            | ms                                        | Abort a run longer than this (one deadline for the whole run).                                       |
-| `--concurrency` / `--jobs`             | n (≥0) or `auto`                          | Folder: max files in parallel (`0`/`auto` → `min(cores−1, 8)`).                                      |
-| `--out`                                | dir                                       | Output directory (default: sibling `<name>.diet.<ext>` / `<dir>.diet/`).                             |
-| `--force` / `--allow-signed`           | —                                         | Proceed on a signed PDF **and** drop the SSIM quality floor (`floor = 0`).                           |
-| `--include` / `--exclude`              | comma-glob list                           | Folder: only / skip files matching globs (exclude wins).                                             |
-| `--copy-unknown` / `--no-copy-unknown` | —                                         | Folder: copy (default) or skip unrecognized files.                                                   |
-| `--json`                               | —                                         | Emit a stable JSON object on stdout.                                                                 |
+| Flag(s)                                | Argument                                  | Meaning                                                                                                            |
+| -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `--to` / `--under` / `--goal`          | size                                      | Whole-file byte target (single file). On a folder → usage error.                                                   |
+| `--to-each`                            | size                                      | Folder: per-file byte target.                                                                                      |
+| `--to-total`                           | size                                      | Folder: whole-tree budget (sweeps for the gentlest plan that fits).                                                |
+| `--max`                                | size                                      | `check`: per-file budget.                                                                                          |
+| `--max-total`                          | size                                      | `check`: whole-tree budget (also a single file's budget).                                                          |
+| `--plan`                               | `cleanse\|balanced\|lowcarb\|keto\|crash` | Quality plan (default `balanced`).                                                                                 |
+| `--format`                             | `keep\|auto\|jpeg\|png\|webp\|avif`       | Image output format (default `keep`; ignored for PDFs).                                                            |
+| `--fast`                               | —                                         | Encode once at the plan's nominal quality; skip the size search. Mutually exclusive with any target.               |
+| `--max-input`                          | size (>0)                                 | Skip/reject any input larger than this (stat-based, before reading — a memory guard).                              |
+| `--timeout`                            | ms                                        | Abort a run longer than this (one deadline for the whole run).                                                     |
+| `--concurrency` / `--jobs`             | n (≥0) or `auto`                          | Folder: max files in parallel (`0`/`auto` → `min(cores−1, 8)`).                                                    |
+| `--out`                                | dir                                       | Output directory (default: sibling `<name>.diet.<ext>` / `<dir>.diet/`).                                           |
+| `--force` / `--allow-signed`           | —                                         | Proceed on a signed PDF **and** drop the quality floors (`floor = 0`, which also lifts a PDF's readability floor). |
+| `--include` / `--exclude`              | comma-glob list                           | Folder: only / skip files matching globs (exclude wins).                                                           |
+| `--copy-unknown` / `--no-copy-unknown` | —                                         | Folder: copy (default) or skip unrecognized files.                                                                 |
+| `--json`                               | —                                         | Emit a stable JSON object on stdout.                                                                               |
 
 Size strings accept decimal + binary units (`5mb`, `500kb`, `2.5 MiB`, bare bytes); case-insensitive.
 
@@ -109,16 +109,16 @@ import { resolvePlan, parseSize, OnadietError, type SlimRequest } from '@onadiet
 
 The request every adapter's `slim()` takes:
 
-| Field            | Type                    | Meaning                                                                                              |
-| ---------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| `plan`           | `DietPlan` _(required)_ | The quality/fidelity contract.                                                                       |
-| `targetBytes?`   | `number`                | Whole-file byte target; omit to slim as far as the floor allows.                                     |
-| `floor?`         | `number`                | Override the plan's SSIM floor (`0..1`); `0` = floorless. Does not change a PDF's readability floor. |
-| `allowSigned?`   | `boolean`               | Proceed on a signed PDF (re-saving invalidates the signature). Default `false` = refuse.             |
-| `format?`        | `FormatRequest`         | Image output format (`keep` default \| `auto` \| a specific format). Ignored by the PDF adapter.     |
-| `signal?`        | `AbortSignal`           | Cancellation / deadline; on abort returns an `ABORTED` outcome, writes nothing.                      |
-| `fast?`          | `boolean`               | Fixed-quality fast path (encode once + verify floor). Ignored when `targetBytes` is set.             |
-| `serialFormats?` | `boolean`               | Search candidate formats serially instead of concurrently (folder runner / memory-bound callers).    |
+| Field            | Type                    | Meaning                                                                                                                                                   |
+| ---------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan`           | `DietPlan` _(required)_ | The quality/fidelity contract.                                                                                                                            |
+| `targetBytes?`   | `number`                | Whole-file byte target; omit to slim as far as the floor allows.                                                                                          |
+| `floor?`         | `number`                | Override the plan's SSIM floor (`0..1`). `0` = floorless: it also lifts a PDF's readability floor; any other value leaves that floor as the plan sets it. |
+| `allowSigned?`   | `boolean`               | Proceed on a signed PDF (re-saving invalidates the signature). Default `false` = refuse.                                                                  |
+| `format?`        | `FormatRequest`         | Image output format (`keep` default \| `auto` \| a specific format). Ignored by the PDF adapter.                                                          |
+| `signal?`        | `AbortSignal`           | Cancellation / deadline; on abort returns an `ABORTED` outcome, writes nothing.                                                                           |
+| `fast?`          | `boolean`               | Fixed-quality fast path (encode once + verify floor). Ignored when `targetBytes` is set.                                                                  |
+| `serialFormats?` | `boolean`               | Search candidate formats serially instead of concurrently (folder runner / memory-bound callers).                                                         |
 
 #### Results & outcomes · **public**
 
@@ -222,5 +222,5 @@ Honest notes about what the engine does and doesn't do today:
 3. **Optional copyleft engines (Ghostscript / pngquant) are not wired** — by policy they'd be optional PATH-detected adapters; today `keto`/`crash` use only the in-house sharp/mozjpeg path.
 4. **Format switching is image-only** — PDFs always emit JPEG (the only lossy filter valid inside a PDF); the PDF codec ignores `format`.
 5. **PDF `slim` only touches "simply slimmable" images** — plain single-filter DCTDecode (the bare name or the one-element array `[ /DCTDecode ]`) in DeviceGray/DeviceRGB, or ICCBased gray/RGB (`/N 1` or `/N 3`, profile kept as is), with no decode parameters and no mask/decode remap; anything riskier is left untouched to avoid silent corruption. When nothing was re-encoded, the receipt's `method` says why: `kept original (no images it can safely re-encode)` or `kept original (couldn't make the existing images smaller within the plan's settings)`.
-6. **`--force` does two things** — proceeds on a signed PDF **and** drops the SSIM quality floor to `0`. A PDF's readability floor still applies.
+6. **`--force` does two things** — proceeds on a signed PDF **and** drops the quality floors: the SSIM floor to `0`, and a PDF's readability floor with it.
 7. **Safety invariants (always):** never overwrites the original, never writes a larger file (keeps the original instead), writes atomically (temp + rename), and folder output must live outside the input tree.

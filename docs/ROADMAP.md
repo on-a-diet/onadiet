@@ -84,7 +84,7 @@ a per-plan minimum effective resolution (`lowcarb` 200 ppi, `balanced` 150, `ket
 none), so 6-pt fine print stays legible; the numbers come from a measurement on 6-pt print drawn from 300-ppi
 scans. Placement is read from the page content streams (`q`/`Q`/`cm`, nested forms, bounded work on untrusted
 input), with a full-page assumption when it cannot be measured. The `infeasible-floor-hit` message now names the
-floors instead of suggesting `--force`; the receipt and `--json` gain a `readability` summary. Measured effect on
+floors that bound; the receipt and `--json` gain a `readability` summary. Measured effect on
 the 9 MB deck: `lowcarb` ~10% → ~6%, `balanced` ~47% → ~37%, `keto` ~59% → ~48%, `crash` unchanged at ~64% (its
 slide images sit mostly at or under the minimums, so they are re-encoded but not downscaled); the published tables
 were updated. See [the readability floor](./guide/pdf.md#the-readability-floor). Follow-ups:
