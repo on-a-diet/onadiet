@@ -102,6 +102,13 @@ were updated. See [the readability floor](./guide/pdf.md#the-readability-floor).
   log); the README `--to 5mb` and `--to 6mb` transcripts are recorded runs of the published 0.1.1 release and will
   be re-recorded with the next release.
 
+**Shell tab completion, in progress.** `diet completion <zsh|bash>` prints a completion script generated from one
+declarative CLI spec (`packages/cli/src/spec.ts`: verbs, flags, value kinds, descriptions, applicable verbs). A
+drift test keeps the spec and the argument parser in step in both directions. Follow-ups:
+
+- Render `--help` from the same spec, so the help text cannot drift from the parser either.
+- Completion for fish and PowerShell.
+
 ## Decisions locked
 
 - **Product:** local, no-upload CLI (`diet`) + library (`@onadiet/core`) that slims files/PDFs/images/

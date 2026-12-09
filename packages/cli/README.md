@@ -22,6 +22,7 @@ default, and it tells you exactly what it did._
 - [Install](#install)
 - [Quick start](#quick-start)
 - [Commands](#commands)
+- [Tab completion](#tab-completion)
 - [Options](#options)
 - [Worked examples](#worked-examples)
 - [What it writes and where](#what-it-writes-and-where)
@@ -112,9 +113,24 @@ Full walkthrough:
 | `diet weigh <file or dir>`                   | Report size and what contributes to it. For a file: total plus causes (for a PDF, embedded images versus structure). For a folder: per-kind breakdown and the heaviest files.                             | nothing             |
 | `diet plan <file or dir>`                    | Dry run of slim: same computation and receipt, nothing written. For a single file the receipt says "would slim"; a folder dry run prints the header `(dry run — no writes)` and the usual per-file lines. | nothing             |
 | `diet check <file or dir> --max/--max-total` | CI gate on byte size, measured by `stat` (never reads the body, works on any file type).                                                                                                                  | nothing             |
+| `diet completion <zsh or bash>`              | Print a tab-completion script for your shell to stdout. No shell, or an unknown one, exits 3. A file named `completion` slims via `diet ./completion`.                                                    | nothing             |
 | `diet checkup`                               | Lists the built-in engines (PDF, image, SVG) as `ready` and notes that Ghostscript is not used yet. The list is fixed; it does not probe the machine.                                                     | nothing             |
 
 `diet --help` (or `-h`, or no arguments) prints the usage text and exits 0.
+
+## Tab completion
+
+Load it for the current shell; add the same line to `~/.zshrc` or `~/.bashrc` to keep it.
+
+```bash
+source <(diet completion zsh)
+```
+
+```bash
+eval "$(diet completion bash)"
+```
+
+It completes the commands, the options for the command you are typing, `--plan` and `--format` values, and paths. The full guide, including a saved completion file for zsh, is in the [CLI guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/cli.md#tab-completion).
 
 ## Options
 
@@ -378,14 +394,38 @@ instead.
 
 ## How it is built
 
-| File            | Responsibility                                                                                                                                                               |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bin/diet.js`   | The executable. Calls `run(process.argv.slice(2), nodePorts)`, sets `process.exitCode`, writes the output.                                                                   |
-| `src/args.ts`   | Pure argv parser producing a typed command or a usage error, including every flag-conflict check.                                                                            |
-| `src/run.ts`    | Dispatch, adapter selection by sniffing the bytes (PDF, then image, then SVG), the never-overwrite guard, the `--to-total` plan sweep, and the engine-code to exit-code map. |
-| `src/folder.ts` | The tree walk and the two-phase folder run: decide in parallel (bounded pool), then commit serially in sorted order so the output is identical whatever the concurrency.     |
-| `src/ports.ts`  | The only filesystem contact: read, atomic write, stat, readdir, staged temp files, identity comparison.                                                                      |
-| `src/format.ts` | Pure receipt formatting for human text and `--json`.                                                                                                                         |
+| File                | Responsibility                                                                                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bin/diet.js`       | The executable. Calls `run(process.argv.slice(2), nodePorts)`, sets `process.exitCode`, writes the output.                                                                   |
+| `src/args.ts`       | Pure argv parser producing a typed command or a usage error, including every flag-conflict check.                                                                            |
+| `src/spec.ts`       | The declarative description of the CLI: verbs, every flag with its aliases, value kind, description and the verbs it applies to. Pure data.                                  |
+| `src/completion.ts` | Generates the zsh and bash completion scripts from the spec. Static text; nothing from the user's input reaches it.                                                          |
+| `src/run.ts`        | Dispatch, adapter selection by sniffing the bytes (PDF, then image, then SVG), the never-overwrite guard, the `--to-total` plan sweep, and the engine-code to exit-code map. |
+| `src/folder.ts`     | The tree walk and the two-phase folder run: decide in parallel (bounded pool), then commit serially in sorted order so the output is identical whatever the concurrency.     |
+| `src/ports.ts`      | The only filesystem contact: read, atomic write, stat, readdir, staged temp files, identity comparison.                                                                      |
+| `src/format.ts`     | Pure receipt formatting for human text and `--json`.                                                                                                                         |
+
+### How the spec, the parser and completion connect
+
+```
+                    src/spec.ts
+        (verbs, flags, value kinds, descriptions)
+              |                         |
+   generates  |                         |  checked against
+              v                         v
+     src/completion.ts            src/args.ts
+   (zsh and bash scripts)     (the real argv parser)
+              |                         ^
+              v                         |
+   diet completion <shell>      tests/spec.test.ts
+   prints to stdout             (fails if a flag is in only one)
+```
+
+The parser is what decides which flags `diet` accepts; the spec describes them for everything else. A test checks
+both directions: every flag in the spec is accepted by the parser, and every flag the parser compares an argument
+against is in the spec. Adding a flag means adding it to the parser and to the spec in the same change, or that test
+fails and names it. Enum values (`--plan`, `--format`) and the command names come from the single lists the engine
+and parser already use, so they are not retyped.
 
 ## What watches it
 
