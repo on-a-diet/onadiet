@@ -86,8 +86,9 @@ export interface ImageLever {
   /** Size of the image as it sits in the input, in bytes. */
   readonly originalBytes: number
   /**
-   * The image's effective resolution (pixels per inch) where it is displayed. Absent = unknown or not
-   * applicable: the readability limit does not apply to this image.
+   * The image's effective resolution (pixels per inch) where it is displayed. Absent = not applicable: the
+   * readability limit does not apply to this image. `0` = the placement is unknown: with a minimum in force
+   * only scale 1 is allowed. Finite and `>= 0`.
    */
   readonly ppi?: number
   /** Encode at `params` and measure quality vs. the original. */
@@ -118,7 +119,7 @@ export interface SlimConstraints {
   readonly floor: number
   /**
    * Minimum effective resolution (ppi) a downscaled candidate may have: a candidate is allowed when its scale
-   * is `1`, its lever has no `ppi`, or `ppi * scale >= minPpi`. Omit for no readability limit.
+   * is `1`, its lever has no `ppi`, or `Math.round(ppi * scale) >= minPpi` (so `ppi` 0 never passes). Omit for no readability limit.
    */
   readonly minPpi?: number
   /** Optional cancellation/deadline — checked between per-image encode+SSIM evaluations (see `throwIfAborted`). */

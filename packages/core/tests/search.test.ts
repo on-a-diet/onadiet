@@ -499,6 +499,14 @@ describe('searchSize — readability floor (minPpi)', () => {
     expect(await scaleOf(withPpi(10), undefined)).toBe(0.5)
   })
 
+  it('treats ppi 0 (placement unknown) as scale 1 only when a minimum is in force', async () => {
+    expect(await scaleOf(withPpi(0), 150)).toBe(1)
+  })
+
+  it('applies no limit to ppi 0 when minPpi is absent', async () => {
+    expect(await scaleOf(withPpi(0), undefined)).toBe(0.5)
+  })
+
   it('reports infeasible-floor-hit when only a sub-minimum point reaches the target', async () => {
     const r = await searchSize([withPpi(200)], 0, ladder, {
       floor: 0,
@@ -519,7 +527,7 @@ describe('searchSize — readability floor (minPpi)', () => {
     expect(r.outcome).toBe('infeasible')
   })
 
-  it('rejects a non-positive or non-finite minPpi or ppi', async () => {
+  it('rejects a non-positive or non-finite minPpi, and a negative or non-finite ppi', async () => {
     for (const minPpi of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
       await expect(
         searchSize([withPpi(300)], 0, ladder, { floor: 0, minPpi }),
@@ -527,7 +535,7 @@ describe('searchSize — readability floor (minPpi)', () => {
         code: 'INVALID_SIZE',
       })
     }
-    for (const ppi of [0, -5, Number.NaN]) {
+    for (const ppi of [-5, Number.NaN, Number.POSITIVE_INFINITY]) {
       await expect(
         searchSize([withPpi(ppi)], 0, ladder, { floor: 0, minPpi: 100 }),
       ).rejects.toMatchObject({ code: 'INVALID_SIZE' })

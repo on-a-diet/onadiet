@@ -253,7 +253,7 @@ default second; it is not ordered by strictness, and the table below is. The def
 The minimum ppi is the **readability floor**: on top of the SSIM floor, a PDF page image is never downscaled below
 that many pixels per inch at the size it is drawn on the page (`ImageLever.ppi` carries the image's resolution and
 `SlimConstraints.minPpi` the minimum; a candidate passes when `Math.round(ppi * scale) >= minPpi`, so resolution
-is compared in whole ppi, and scale 1 always passes). Read it with `readabilityFloor(spec, floor?)`.
+is compared in whole ppi, and scale 1 always passes; a `ppi` of `0` means the placement is unknown, so under a minimum only scale 1 passes). Read it with `readabilityFloor(spec, floor?)`.
 
 (Source of truth: the tables in `src/ladder.ts` and `src/plans.ts`. A request can override the floor; `0`
 means floorless, which is what the CLI's `--force` does: it also lifts a PDF's readability floor. Any other

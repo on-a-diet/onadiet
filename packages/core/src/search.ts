@@ -70,7 +70,8 @@ function monotonicChain(candidates: readonly Candidate[], originalBytes: number)
 
 /** Does a candidate keep the image at or above the readability minimum, in whole ppi? Scale 1 always does (an
  * image already below the minimum is re-encoded, never downscaled further). Whole ppi, because a 300-dpi A4
- * scan is 299.97 ppi and must not miss a 150 minimum at half size by a hair. */
+ * scan is 299.97 ppi and must not miss a 150 minimum at half size by a hair. A `ppi` of 0 means the placement is
+ * unknown: it rounds to 0, below any minimum, so only scale 1 passes. */
 function holdsReadability(lever: ImageLever, c: Candidate, minPpi: number | undefined): boolean {
   if (c.params.scale === 1 || lever.ppi === undefined || minPpi === undefined) return true
   return Math.round(lever.ppi * c.params.scale) >= minPpi
@@ -120,10 +121,10 @@ export async function searchSize(
     throw new OnadietError('INVALID_SIZE', `minPpi must be a positive number, got ${minPpi}`)
   }
   for (const img of images) {
-    if (img.ppi !== undefined && (!Number.isFinite(img.ppi) || img.ppi <= 0)) {
+    if (img.ppi !== undefined && (!Number.isFinite(img.ppi) || img.ppi < 0)) {
       throw new OnadietError(
         'INVALID_SIZE',
-        `ppi must be a positive number for image ${img.id}, got ${img.ppi}`,
+        `ppi must be a finite number >= 0 for image ${img.id}, got ${img.ppi}`,
       )
     }
   }
