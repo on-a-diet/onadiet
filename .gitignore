@@ -32,3 +32,6 @@ coverage/
 *.diet.pdf
 *.diet.png
 *.diet.jpg
+
+# private strings the release scans must never find (one regex per line); never committed
+.leak-needles
