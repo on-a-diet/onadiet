@@ -1023,9 +1023,10 @@ describe('measurePlacements — inflated output is metered and measurement yield
   /** A stream of `length` spaces, deflated: tiny on disk, the cap when inflated. */
   const spaces = (length: number): Buffer => deflateSync(Buffer.alloc(length, 0x20), { level: 9 })
 
-  it('finishes quickly on pages whose /Contents arrays rotate through cap-sized streams', async () => {
+  it('charges inflated output it never scans, so rotating cap-sized streams exhaust the budget', async () => {
     const doc = await PDFDocument.create()
-    const image = await doc.embedJpg(await flat(100, 100))
+    const churned = await doc.embedJpg(await flat(100, 100))
+    const drawn = await doc.embedJpg(await flat(200, 200))
     const z = spaces(MAX_CONTENT_BYTES - 16)
     const streams = Array.from({ length: 5 }, () =>
       doc.context.register(doc.context.stream(z, { Filter: 'FlateDecode' })),
@@ -1034,14 +1035,22 @@ describe('measurePlacements — inflated output is metered and measurement yield
       const page = doc.addPage([612, 792])
       // the second entry is not a stream: the array is refused after its first stream inflated
       page.node.set(PDFName.of('Contents'), doc.context.obj([streams[i % 5] as PDFRef, 0]))
-      page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: image.ref } }))
+      page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: churned.ref } }))
     }
+    // A last, honest page draws a second image. Only an exhausted budget can leave it unmeasured: the
+    // churned pages above reach only the first image.
+    const last = doc.addPage([612, 792])
+    last.node.set(
+      PDFName.of('Contents'),
+      doc.context.register(doc.context.stream('q 200 0 0 200 0 0 cm /Im1 Do Q')),
+    )
+    last.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im1: drawn.ref } }))
     const reloaded = await PDFDocument.load(await doc.save())
     const found = findImages(reloaded)
-    const started = Date.now()
     const out = await measurePlacements(reloaded, found)
-    expect(Date.now() - started).toBeLessThan(3000)
-    expect(out.get(found[0]?.ref.tag ?? '')?.placement).toBe('assumed-full-page')
+    const tagOf = (width: number): string => found.find((i) => i.width === width)?.ref.tag ?? ''
+    expect(out.get(tagOf(100))?.placement).toBe('assumed-full-page')
+    expect(out.get(tagOf(200))?.placement).toBe('assumed-full-page')
   })
 
   /** Many pages sharing one stream of operators, so a full measurement takes seconds. */
