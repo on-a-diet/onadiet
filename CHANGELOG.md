@@ -10,6 +10,16 @@ frozen history up to 0.1.1; new entries go here.
 
 ### Added
 
+- **`onadiet`:** `-o, --output <file>` names the single-file output exactly (a usage error on a folder, and with
+  `--out` together). `--if-exists replace|rename|stop` says what to do when the default output already exists:
+  replace it (for a folder, write into it), write the first free `-2`, `-3`, … name, or stop. Without it, a person at
+  a terminal is asked: `Replace it, rename the new file, or cancel? [r/n/C]` (a folder asks once, before slimming,
+  and `n` offers a typed or suggested new name); a script, CI job or agent is never asked and stops instead. The
+  question and the stop are on standard error and exit `4`; with `--json` the error gains `"reason": "OUTPUT_EXISTS"`
+  and the `output` path, and a success receipt's `output` is the file actually written. `diet plan` shows the name a
+  real run would write and, when it exists, what the run would do, and now also shows the destination `-o` or
+  `--out` selects. `-o`, `--out` and `--if-exists` apply to `slim` and `plan`, and tab completion offers files for
+  `-o` and the three values for `--if-exists`.
 - **`onadiet`:** shell tab completion. `diet completion zsh` and `diet completion bash` print a completion script that
   completes the commands, the options for the command being typed, the `--plan` and `--format` values, and paths. A
   missing or unknown shell is a usage error (exit 3) that names the valid shells. `completion` is now a command word,
@@ -27,6 +37,13 @@ frozen history up to 0.1.1; new entries go here.
 
 ### Changed
 
+- **`onadiet` (breaking below 1.0):** the default output name now carries the plan, always: `report.pdf` becomes
+  `report-balanced-diet.pdf` (was `report.diet.pdf`), `--plan keto` gives `report-keto-diet.pdf`, an image that
+  switches format gives `photo-keto-diet.webp`, and a folder `photos` becomes `photos-keto-diet/` (was
+  `photos.diet/`); a folder slimmed with `--to-total` is named `photos-total-diet/`. `--out <dir>` still keeps the
+  original name. An existing default output is no longer replaced silently: a script that re-ran `diet` and relied on
+  the silent replace now exits `4` and must add `--if-exists replace`, `--if-exists rename` or `-o <file>`. Output
+  named with `-o` or `--out` is still replaced without asking, and `diet` still never writes over its input.
 - **`onadiet`, `@onadiet/pdf`:** PDFs whose images were being taken below those resolutions now save less. On the
   repository's 9 MB test deck, `balanced` saves about 37% (was about 47%), `lowcarb` about 6% (was about 10%) and
   `keto` about 48% (was about 59%); `crash` is unchanged at about 64%. `--force` (a floorless request) lifts the

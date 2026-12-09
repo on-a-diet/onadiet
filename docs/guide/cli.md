@@ -10,6 +10,7 @@ The `diet` command puts your files on a diet — it slims PDFs, images, and whol
 - [Diet plans](#diet-plans)
 - [Targets](#targets)
 - [Options](#options)
+- [Output names and existing outputs](#output-names-and-existing-outputs)
 - [Tab completion](#tab-completion)
 - [Exit codes](#exit-codes)
 - [Safety](#safety)
@@ -22,10 +23,10 @@ The binary is `diet` (with an `onadiet` alias), installed from the `onadiet` pac
 ## Simple mode
 
 ```bash
-diet <file|dir> [--to <size>] [--plan <plan>] [--out <dir>]
+diet <file|dir> [--to <size>] [--plan <plan>] [-o <file> | --out <dir>] [--if-exists replace|rename|stop]
 ```
 
-Point `diet` at a file and it slims to a sensible default, writing a sibling `<name>.diet.<ext>` — for example `diet report.pdf` produces `report.diet.pdf`. The original is never touched.
+Point `diet` at a file and it slims to a sensible default, writing a sibling that names the plan — for example `diet report.pdf` produces `report-balanced-diet.pdf`, and `diet report.pdf --plan keto` produces `report-keto-diet.pdf`. The original is never touched. See [Output names and existing outputs](#output-names-and-existing-outputs).
 
 ## Commands
 
@@ -78,7 +79,9 @@ The slim/analyze verbs share a common set of options. The highlights below cover
 
 **Output and writing**
 
-- `--out <dir>` — write results into `<dir>` instead of the default sibling `<name>.diet.<ext>` (a file) or `<dir>.diet/` (a folder). A folder's structure is always preserved in the output tree.
+- `-o, --output <file>` — write the slimmed file to exactly this name (one file only; a usage error on a folder, and with `--out` together). An existing file there is replaced without asking.
+- `--out <dir>` — write results into `<dir>` instead of the default sibling `<name>-<plan>-diet.<ext>` (a file) or `<dir>-<plan>-diet/` (a folder); a file keeps its original name inside `<dir>`. A folder's structure is always preserved in the output tree. Files in `<dir>` with the same names are replaced without asking.
+- `--if-exists <replace|rename|stop>` — what to do when the _default_ output already exists (below). Not used when you named the destination with `-o` or `--out`.
 - `--format <keep|auto|jpeg|png|webp|avif>` — output format for images (default `keep`; `auto` may switch to a smaller format such as WebP/AVIF when it measurably wins). Ignored for PDFs.
 
 **Selecting files (folders)**
@@ -99,6 +102,96 @@ The slim/analyze verbs share a common set of options. The highlights below cover
 - `--json` — emit a stable JSON object on stdout (logs stay on stderr).
 
 For tuning throughput on large folders, see the [performance guide](./performance.md).
+
+## Output names and existing outputs
+
+The default name says which plan made the file, so runs with different plans sit side by side:
+
+```text
+input                         plan       output (beside the input)
+report.pdf                    balanced   report-balanced-diet.pdf     (the default plan is named too)
+report.pdf                    keto       report-keto-diet.pdf
+photo.png  (becomes WebP)     keto       photo-keto-diet.webp         (the extension follows the real bytes)
+photos/    (a folder)         lowcarb    photos-lowcarb-diet/         (files inside keep their names)
+```
+
+A target (`--to 5mb`) or `--fast` is not in the name: two runs that differ only in those use the same name. A folder slimmed with `--to-total` picks its plan while it runs, so its default name says `total` instead: `photos-total-diet/`. `--out <dir>` keeps the original name inside `<dir>`, and `-o <file>` names the output exactly.
+
+A name you chose (`-o`, `--out`) is replaced without asking, and `diet` never writes over its input (exit `4`). A name `diet` chose is never replaced silently:
+
+```text
+diet <file> [--plan P] [-o FILE | --out DIR] [--if-exists replace|rename|stop]
+  |
+  v
+slim in memory (nothing written yet)
+  |
+  |-- kept original / target infeasible / refused ----> nothing written, nothing asked
+  v
+destination
+  |-- it is the input itself -------------------------> refused, exit 4
+  |-- it does not exist ------------------------------> write, exit 0
+  `-- it exists
+       |-- you named it (-o or --out) ----------------> replace, exit 0
+       |-- --if-exists replace | rename | stop -------> that answer, without asking
+       |-- a person at a terminal --------------------> ask (below)
+       `-- no one to ask -----------------------------> stop: nothing written, exit 4
+```
+
+**Who is asked.** `diet` asks only when a person can answer: standard input and standard error are both terminals and `--json` is off. The question is printed on standard error, so standard output stays clean for the receipt. A script, CI job or agent is never asked, so it never hangs and never loses a file it did not mean to replace.
+
+**One file.** The question comes after the slim, so it can show the new result, and only if something would be written:
+
+```text
+$ diet report.pdf --plan keto
+report-keto-diet.pdf already exists (36 KB, today 09:41).
+Replace it, rename the new file, or cancel? [r/n/C] n
+New name [report-keto-diet-2.pdf]:
+slimmed report.pdf: 448 KB → 36 KB (92% off, ...) → report-keto-diet-2.pdf
+```
+
+- `r` replaces the existing file (atomically, as always).
+- `n` asks for a new name. Enter takes the suggestion, the first free `-2`, `-3`, … name. A typed name is relative to the output's folder unless it contains a path separator; `diet` asks again if the typed name exists or is the input.
+- `c`, Enter at the first question, Ctrl-C or end of input cancels: nothing is written and the exit code is `4`.
+
+**A folder** asks once, before slimming (the folder's name is known up front):
+
+```text
+$ diet photos --plan keto
+/work/photos-keto-diet/ already exists (212 files).
+Write into it (replacing files with the same names), rename the new folder, or cancel? [r/n/C]
+```
+
+`r` writes into the existing folder: files with the same names are replaced, other files are left. `n` asks for a new name (`photos-keto-diet-2`), and `c` cancels without slimming anything. `--to-total` asks once, before its first sweep; its sweeps never write.
+
+**No one to ask.** Without `--if-exists`, `diet` stops: nothing is written, the exit code is `4` and the message says how to go on:
+
+```text
+$ diet report.pdf --plan keto < /dev/null
+diet: report-keto-diet.pdf already exists. Add --if-exists replace or --if-exists rename, or -o <file> to choose a name.
+```
+
+For a folder the message has no `-o` part. With `--json` the error carries a typed reason:
+
+```json
+{
+  "ok": false,
+  "reason": "OUTPUT_EXISTS",
+  "error": "report-keto-diet.pdf already exists. Add --if-exists replace or --if-exists rename, or -o <file> to choose a name.",
+  "output": "report-keto-diet.pdf"
+}
+```
+
+**`--if-exists`** answers without asking: `replace` overwrites the file (or writes into the folder), `rename` writes the first free `-2`, `-3`, … name, `stop` writes nothing and exits `4`. A success receipt's `output` is the file actually written, so a renamed output is visible there.
+
+**`plan`** never writes or asks. It shows the name a real run would use, and when that exists, what the run would do:
+
+```text
+would slim report.pdf: 448 KB → 41 KB (90.8% off, ...) → report-keto-diet.pdf (exists; a real run would ask)
+```
+
+(`(exists; a real run would stop)` when no one can answer, `(… would replace it)` or `(… would write report-keto-diet-2.pdf)` with `--if-exists`.) With `--out` or `-o`, `plan` shows that destination.
+
+For agents and scripts: choose the name with `-o <file>`, pass `--if-exists rename` to keep both files, or `--if-exists replace` only when replacing is intended.
 
 ## Tab completion
 
@@ -146,19 +239,19 @@ The scripts are generated from the same description of the commands and options 
 
 `diet` uses honest exit codes so scripts and CI can branch on the result. For the exhaustive breakdown with examples, see the [API reference](./api-reference.md).
 
-| Code | Meaning                                                                                                          |
-| ---- | ---------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success.                                                                                                         |
-| `1`  | Budget or target failed (a `check` gate, or an infeasible target).                                               |
-| `2`  | Processing error (including an aborted `--timeout`, or a folder file that could not be read, staged or written). |
-| `3`  | Invalid usage.                                                                                                   |
-| `4`  | Unsafe operation blocked (e.g. would break a signed PDF without `--force`).                                      |
+| Code | Meaning                                                                                                                              |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`  | Success.                                                                                                                             |
+| `1`  | Budget or target failed (a `check` gate, or an infeasible target).                                                                   |
+| `2`  | Processing error (including an aborted `--timeout`, or a folder file that could not be read, staged or written).                     |
+| `3`  | Invalid usage.                                                                                                                       |
+| `4`  | Unsafe operation blocked (a signed PDF without `--force`; an output that already exists and was not replaced; a cancelled question). |
 
 ## Safety
 
 `diet` is safe by default:
 
-- **The original is never touched.** Output goes to a sibling `<name>.diet.<ext>` (or your `--out` directory); onadiet never rewrites a file in place.
+- **The original is never touched.** Output goes to a sibling `<name>-<plan>-diet.<ext>` (or the file you named with `-o`, or your `--out` directory); onadiet never rewrites a file in place and never writes over its input.
 - **A result that isn't smaller is discarded.** If nothing beats the input, onadiet keeps the original rather than writing a bigger file.
 - **Targets are honest.** If a goal size can't be met above the quality floor, `diet` says so instead of returning a degraded file.
 - **Signed PDFs are guarded.** An operation that would break a signed PDF is blocked (exit `4`) unless you pass `--force`. See the [PDF guide](./pdf.md).

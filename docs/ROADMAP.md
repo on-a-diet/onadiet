@@ -102,6 +102,14 @@ were updated. See [the readability floor](./guide/pdf.md#the-readability-floor).
   log); the README `--to 5mb` and `--to 6mb` transcripts are recorded runs of the published 0.1.1 release and will
   be re-recorded with the next release.
 
+**Output names and the replace question, built (on the tab-completion branch, not yet released).** The default
+output name carries the plan (`report-balanced-diet.pdf`, `photos-keto-diet/`); `-o, --output <file>` and `--if-exists
+replace|rename|stop` are new; a person at a terminal is asked before an existing default output is replaced, and anyone
+else stops with exit `4` (`OUTPUT_EXISTS` in `--json`). `plan` shows the destination and whether it exists; `-o`, `--out`
+and `--if-exists` apply to `slim` and `plan`. A real-terminal test drives the question through a pseudo-terminal. See
+[Output names and existing outputs](./guide/cli.md#output-names-and-existing-outputs). Follow-ups: the `--help` screen
+rendered from the spec; `--in-place`, `--backup` and `--quiet` remain future work.
+
 **Shell tab completion, shipped.** `diet completion <zsh|bash>` prints a completion script generated from one
 declarative CLI spec (`packages/cli/src/spec.ts`: verbs, flags, value kinds, descriptions, applicable verbs). A
 drift test keeps the spec and the argument parser in step in both directions. Follow-ups:
@@ -683,7 +691,7 @@ completed for `weigh`, which ignores it. **Deferred:**
   positional counting). Fix with the next completion change.
 - _low_ · the parser silently accepts flags that do not apply to a command, for example
   `diet completion bash --json`. Decide whether the parser should reject them using the spec, which would also check each command's
-  applicable flags against `run.ts`. Fix with the `--out` applicability change.
+  applicable flags against `run.ts`. Fix with a later change (`--out` applicability is now settled in the spec: slim and plan).
 - _medium_ · no full pty-driven zsh completion test; the zsh script is only parsed, loaded with and without
   `compinit`, and checked for registration. Partly covered now; the remainder when a pty test harness exists.
 - _low_ · `FORMAT_VALUES` is not checked for exhaustiveness against `FormatRequest`. Fix with the next completion

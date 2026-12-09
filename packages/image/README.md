@@ -259,7 +259,7 @@ const result = await imageAdapter.slim(input, {
 if (result.outcome.ok && result.output !== null) {
   const format = sniffImageFormat(result.output)
   const ext = format === null ? 'bin' : extensionFor(format)
-  await writeFile(`photo.diet.${ext}`, result.output) // never overwrite the original
+  await writeFile(`photo-balanced-diet.${ext}`, result.output) // never overwrite the original
   console.log(result.outcome)
 } else if (result.outcome.ok) {
   console.log('nothing to write:', result.outcome.method)

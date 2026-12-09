@@ -42,7 +42,7 @@ into one receipt. The subfolder structure is preserved and unrecognized files ar
          └───────────────┴──────────────┴──────────────┴──────────────┘
                                         │
                                         ▼
-                     ./client-files.diet/   (mirrored tree)
+                     ./client-files-balanced-diet/   (mirrored tree)
                           +  MANIFEST  (human + --json)
 ```
 
@@ -96,7 +96,7 @@ SLIM     each recognized file → its adapter's slim (the same per-file pipeline
          slimming), with the run's plan / --to-each target / floor. Copy-through files: byte-copy.
   │
   ▼
-WRITE    mirror the input tree under --out (default `<dir>.diet/`): each slimmed file at its
+WRITE    mirror the input tree under --out (default `<dir>-<plan>-diet/`): each slimmed file at its
          relative path (honest extension — a format switch renames), each copy-through byte-copied.
          Atomic per file; never overwrite an input; skip-if-larger keeps the original bytes.
   │
@@ -201,8 +201,11 @@ smallest achievable (exit 1, like the single-file `TARGET_INFEASIBLE`).
 
 Folder mode holds every single-file safety invariant, plus the folder-specific ones:
 
-1. **Never overwrite an original.** Folder output is a **new tree** (`<dir>.diet/` by default, or `--out`);
-   onadiet never rewrites files in place (too easy to lose data at scale).
+1. **Never overwrite an original.** Folder output is a **new tree** (`<dir>-<plan>-diet/` by default, or `--out`);
+   onadiet never rewrites files in place (too easy to lose data at scale). If the default folder already
+   exists, it is never written into silently: a person at a terminal is asked once, before slimming, and
+   anyone else gets `--if-exists replace|rename|stop` or a stop with exit `4` (see the
+   [CLI guide](./cli.md#output-names-and-existing-outputs)).
 2. **Never write a bigger file** — per file: if no candidate beats the input, the original bytes are copied
    through (`keptOriginal`), never a larger re-encode.
 3. **Atomic per file** — temp + rename for each output; a crash mid-run never leaves a half-written file.
@@ -230,7 +233,7 @@ Folder mode holds every single-file safety invariant, plus the folder-specific o
 
 ```bash
 # slim a folder — new tree out, structure preserved, unknowns copied through
-diet ./client-files                          # → ./client-files.diet/ (balanced, per file)
+diet ./client-files                          # → ./client-files-balanced-diet/ (per file)
 diet ./client-files --out ./slim             # choose the output dir
 diet ./photos --plan keto                    # a plan, applied per file
 diet ./photos --to-each 500kb                # cap every recognized file at 500 KB
@@ -279,15 +282,15 @@ wins over include.
 Human (default) — a per-file receipt plus folder totals:
 
 ```txt
-./client-files → ./client-files.diet/   47 files
+./client-files → ./client-files-balanced-diet/   47 files
   slimmed 31 · copied 12 · kept 3 · refused 1
   report.pdf        8.1 MB → 3.9 MB  (−52%)  balanced
-  hero.png          2.4 MB → 41 KB   (−98%)  → hero.diet.webp (auto)
+  hero.png          2.4 MB → 41 KB   (−98%)  → hero.webp (auto)
   logo.svg          22 KB  → 7 KB    (−68%)  svgo balanced
   contract.pdf      1.2 MB → 1.2 MB  ✋ signed — copied through untouched
   notes.txt         — copied (not a recognized type)
   ────────────────────────────────────────────────
-  total            214 MB → 88 MB   (−59%)   → ./client-files.diet/
+  total            214 MB → 88 MB   (−59%)   → ./client-files-balanced-diet/
 ```
 
 `--json` emits `{ input, output, files: [{ path, action: 'slimmed'|'copied'|'kept'|'refused'|'skipped',
