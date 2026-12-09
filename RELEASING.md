@@ -292,7 +292,7 @@ dependency code away from the build output it reads, or from CI's copy of the ne
 that is ever revisited, change this section and the comments in `release.yml` together.
 
 Where the scans run: not in the commit hook, and not on a push to a branch. CI runs the committed-files check on every
-pull request and every push to `main` (a fraction of a second, inside `test:release`), and `pnpm run check` runs it
+pull request and every push to `main` that changes more than `site/` or `assets/` (a fraction of a second, inside `test:release`), and `pnpm run check` runs it
 locally. At release, `verify` scans the committed files again and then the package contents.
 
 ## A manual run
@@ -428,7 +428,7 @@ node ./scripts/audit-release.mjs --level=high
 node ./scripts/check-release.mjs --tag v<version>
 pnpm run build && pnpm run smoke
 mkdir -p release-tarballs
-for d in packages/*/; do (cd "$d" && pnpm pack --pack-destination ../../release-tarballs); done
+for d in $(node ./scripts/check-release.mjs --print-publishable-dirs); do (cd "$d" && pnpm pack --pack-destination "$OLDPWD/release-tarballs"); done
 node ./scripts/verify-tarballs.mjs --require-extra --from release-tarballs
 npm view <package>@<version> version
 npm publish release-tarballs/<tarball>.tgz --access public

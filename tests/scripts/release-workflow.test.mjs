@@ -305,6 +305,14 @@ describe('release workflow — ORDER IS LOAD-BEARING', () => {
     assert.ok(smoke > build && smoke < at('verify', 'Pack every package to a tarball'))
   })
 
+  test('verify: the pack step takes its directories from the release script, not a packages/ glob', () => {
+    // A glob of packages/*/package.json also matches a private workspace package, which then makes the count
+    // differ from PUBLISHED_PACKAGES, so no release could ever publish. The script skips private packages.
+    const run = job('verify').steps[at('verify', 'Pack every package to a tarball')].run
+    assert.match(run, /--print-publishable-dirs/)
+    assert.doesNotMatch(run, /packages\/\*/, 'the pack step must not glob packages/*')
+  })
+
   test('verify: the environment is checked before publish can start, and fails closed', () => {
     // `publish` runs no repository script, so this is the only place the check can run; a missing environment
     // is auto-created unprotected, so the check has to stop the run BEFORE the `publish` job starts.
