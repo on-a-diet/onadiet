@@ -160,6 +160,27 @@ export async function makeTextPdf(): Promise<Uint8Array> {
   return doc.save()
 }
 
+/**
+ * A one-page PDF (the page draws `jpeg`) whose page tree has `levels` intermediate nodes, each listing the
+ * same child twice: a few KB on disk, but 2^levels pages to any walk that follows every path.
+ */
+export async function makePdfWithRepeatedPageTree(
+  jpeg: Buffer,
+  levels: number,
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(await makePdfWithImage(jpeg))
+  const leaf = doc.getPages()[0]?.ref
+  if (leaf === undefined) throw new Error('expected one page')
+  let child = leaf
+  for (let i = 0; i < levels; i += 1) {
+    child = doc.context.register(
+      doc.context.obj({ Type: 'Pages', Kids: [child, child], Count: 2 ** (i + 1) }),
+    )
+  }
+  doc.catalog.set(PDFName.of('Pages'), child)
+  return doc.save({ addDefaultPage: false })
+}
+
 /** A PDF flagged as signed (AcroForm `SigFlags` SignaturesExist bit) — enough for the refuse-or-warn guard. */
 export async function makeSignedPdf(jpeg: Buffer): Promise<Uint8Array> {
   const doc = await PDFDocument.create()

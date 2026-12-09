@@ -175,7 +175,10 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     }
 
     // updateFieldAppearances:false so an (unsigned) form's field appearances aren't regenerated/altered.
-    const output = await doc.save({ updateFieldAppearances: false })
+    // addDefaultPage:false so saving never counts pages: pdf-lib's count walks the page tree once per path,
+    // so a few-KB tree that lists the same child at every level would run out of memory, and a document
+    // with no pages must not gain one.
+    const output = await doc.save({ updateFieldAppearances: false, addDefaultPage: false })
     if (output.length >= input.length) {
       return keptOriginal(input.length, spec.plan, 'result was not smaller')
     }
