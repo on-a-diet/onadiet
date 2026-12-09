@@ -4,43 +4,377 @@
 
 **Put your files on a diet.**
 
-_Shrink PDFs, images, and folders under a size limit — locally, on your machine, with no uploads. Safe by
+_Shrink PDFs, images, SVGs, and folders under a size limit — locally, on your machine, with no uploads. Safe by
 default, and it tells you exactly what it did._
 
 </div>
 
 > [!NOTE]
-> **On npm now (`v0.1.1`).** `diet` slims PDFs, images, SVGs, and folders
-> end-to-end today (hit a target size, hold a quality floor, honest receipts) — proven against real-file
-> golden corpora. Install with **`npm i -g onadiet`** (or `npx onadiet`); it is **early (`0.x`)**, so the
-> API may still move. Also on **Homebrew** (see Install).
+> **On npm now (`v0.1.1`).** `diet` slims PDFs, images, SVGs, and folders end-to-end today (hit a target size,
+> hold a quality floor, honest receipts), proven against real-file golden corpora. Install with
+> **`npm i -g onadiet`** (or `npx onadiet`); it is **early (`0.x`)**, so the API may still move. Also on
+> **Homebrew** (see Install).
+
+## Table of contents
+
+- [What this package is](#what-this-package-is)
+- [Where it sits](#where-it-sits)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Commands](#commands)
+- [Options](#options)
+- [Worked examples](#worked-examples)
+- [What it writes and where](#what-it-writes-and-where)
+- [Safety guarantees](#safety-guarantees)
+- [Exit codes](#exit-codes)
+- [What you see when something goes wrong](#what-you-see-when-something-goes-wrong)
+- [Using it as a library](#using-it-as-a-library)
+- [How it is built](#how-it-is-built)
+- [What watches it](#what-watches-it)
+- [License](#license)
+
+## What this package is
+
+`onadiet` is the command-line front door of the onadiet project. It installs two identical commands, `diet`
+and `onadiet`. You point it at a PDF, an image (JPEG, PNG, WebP, AVIF), an SVG, or a whole folder, and it
+shrinks the file under a size you choose, holding a quality floor you choose, then prints a before/after
+receipt. Everything happens on your machine: the CLI makes no network calls and uploads nothing.
+
+The CLI is deliberately thin. It parses arguments, reads and writes files, prints the receipt and picks the
+exit code. The decisions (which plan means what, how to search for a size, how to account for a folder) live in
+[`@onadiet/core`](https://www.npmjs.com/package/@onadiet/core), and the format-specific work lives in the
+adapters.
+
+## Where it sits
+
+```text
+ you ──► diet report.pdf --to 5mb
+          │
+          ▼
+ ┌──────────────────────────── onadiet (this package) ────────────────────────────┐
+ │  args.ts     parse argv into a typed command (or a usage error)               │
+ │  run.ts      dispatch: file / folder, slim / plan / weigh / check / checkup    │
+ │  folder.ts   walk the tree, decide in parallel, commit serially               │
+ │  ports.ts    the ONLY filesystem contact (read, atomic write, stat, readdir)   │
+ │  format.ts   pure receipt text, or --json                                      │
+ └───────────────┬───────────────────────────────────────────────────────────────┘
+                 │ sniffs the bytes, picks the first adapter whose detect() matches
+      ┌──────────┼───────────────┬───────────────┐
+      ▼          ▼               ▼               ▼
+ @onadiet/pdf  @onadiet/image  @onadiet/svg   @onadiet/core
+ (pdf-lib +    (sharp)         (svgo)         plans, size search, SSIM,
+  sharp)                                        sizes, folder helpers, errors
+```
+
+The engine packages are bundled into the published CLI, so `npm i -g onadiet` is self-contained. Only `sharp`
+(native), `pdf-lib` and `svgo` stay as installed runtime dependencies.
 
 ## Install
 
 ```bash
-brew tap on-a-diet/tap && brew install onadiet   # macOS — installs `diet`
-npm i -g onadiet            # global; then just `diet …`
-npx onadiet report.pdf      # zero-install, one-off
+brew tap on-a-diet/tap
+brew install onadiet
 ```
 
-The command is **`diet`** (with `onadiet` as an alias).
+```bash
+npm i -g onadiet
+```
 
-## Use
+```bash
+npx onadiet report.pdf
+```
+
+The command is **`diet`**, with `onadiet` as an alias. Node 22 or newer is required for the npm install.
+
+## Quick start
 
 ```bash
 diet report.pdf --to 5mb            # hit a "goal weight" (--to / --under / --goal)
-diet weigh report.pdf               # what does it weigh, what's heavy? (no writes)
-diet plan  report.pdf --to 5mb      # dry-run: what it WOULD do
-diet check ./public --max 25mb      # CI weigh-in: pass/fail a budget, honest exit codes
-diet checkup                        # which engines/codecs are available
+diet weigh report.pdf               # what does it weigh, what is heavy? (no writes)
+diet plan  report.pdf --to 5mb      # dry run: what it WOULD do
+diet check ./public --max 25mb      # CI weigh-in: pass or fail a budget, honest exit codes
+diet checkup                        # which engines are available
 ```
 
-Quality is a **diet plan**, not a raw flag: `--plan cleanse | balanced | lowcarb | keto | crash`
-(lossless → tiny). Everything speaks `--json` for scripts and agents. Safe by default: never overwrites,
-skips anything it would make _bigger_, writes atomically, refuses to silently break a signed PDF.
+Quality is a **diet plan**, not a raw knob: `--plan cleanse | balanced | lowcarb | keto | crash` (lossless to
+tiny; the default is `balanced`). Everything speaks `--json` for scripts and agents.
 
-Full walkthrough: **[usage docs](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/getting-started.md)**. This
-CLI is a thin shell over the engine in [`@onadiet/core`](https://www.npmjs.com/package/@onadiet/core).
+Full walkthrough:
+[usage docs](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/getting-started.md) and the
+[CLI guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/cli.md).
+
+## Commands
+
+| Command                                      | What it does                                                                                                                                                                  | Writes?             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `diet <file>`                                | Slim a PDF, image or SVG.                                                                                                                                                     | `<name>.diet.<ext>` |
+| `diet <dir>`                                 | Slim every recognized file in a folder into a mirrored output tree; copy the rest through.                                                                                    | `<dir>.diet/`       |
+| `diet weigh <file or dir>`                   | Report size and what contributes to it. For a file: total plus causes (for a PDF, embedded images versus structure). For a folder: per-kind breakdown and the heaviest files. | nothing             |
+| `diet plan <file or dir>`                    | Dry run of slim: same computation and receipt, wording "would slim", nothing written.                                                                                         | nothing             |
+| `diet check <file or dir> --max/--max-total` | CI gate on byte size, measured by `stat` (never reads the body, works on any file type).                                                                                      | nothing             |
+| `diet checkup`                               | Lists the engines (PDF, image, SVG) and whether they are ready.                                                                                                               | nothing             |
+
+`diet --help` (or `-h`, or no arguments) prints the usage text and exits 0.
+
+## Options
+
+| Option                                           | Applies to          | Meaning                                                                                                                                                        |
+| ------------------------------------------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--to <size>`, `--under <size>`, `--goal <size>` | file slim / plan    | Byte target for one file (`5mb`, `500kb`, `2.5MiB`, or a bare byte count).                                                                                     |
+| `--to-each <size>`                               | folder slim / plan  | Per-file byte target for every recognized file.                                                                                                                |
+| `--to-total <size>`                              | folder slim / plan  | Whole-folder budget. Tries plans gentlest to most aggressive and applies the gentlest whose total fits. Cannot be combined with `--plan`.                      |
+| `--plan <name>`                                  | slim / plan         | `cleanse`, `balanced` (default), `lowcarb`, `keto` or `crash`.                                                                                                 |
+| `--format <fmt>`                                 | images              | `keep` (default), `auto`, `jpeg`, `png`, `webp` or `avif`. Ignored for PDFs.                                                                                   |
+| `--out <dir>`                                    | slim / plan         | Output directory. A file keeps its name in that directory; a folder is mirrored into it.                                                                       |
+| `--force`, `--allow-signed`                      | slim / plan         | Proceed on a signed PDF (the signature will be invalidated) and drop the quality floor to chase the number.                                                    |
+| `--fast`                                         | slim / plan         | Encode once at the plan's nominal quality and skip the size search. Cannot be combined with a byte target.                                                     |
+| `--max <size>`                                   | `check`             | Per-file budget.                                                                                                                                               |
+| `--max-total <size>`                             | `check`             | Whole-folder budget (on a single file it acts as that file's budget; with both, the smaller wins).                                                             |
+| `--include <globs>`, `--exclude <globs>`         | folder              | Comma-separated globs. Exclude wins. A glob without a slash matches any path segment; with a slash it matches the whole relative path.                         |
+| `--copy-unknown` / `--no-copy-unknown`           | folder slim / plan  | Copy files the engine does not recognize into the output (default) or skip them.                                                                               |
+| `--concurrency <n>`, `--jobs <n>`                | folder slim / plan  | Files slimmed in parallel. `auto` or `0` keeps the default: one fewer than the CPU count, capped at 8.                                                         |
+| `--max-input <size>`                             | weigh / slim / plan | Fail fast on any file larger than this, checked by `stat` before the file is read. A folder skips it with a reason; a single file exits 2. `check` ignores it. |
+| `--timeout <ms>`                                 | slim / plan         | One wall-clock deadline for the whole run. A single file writes nothing; a folder stops and marks the rest `aborted`. Exits 2.                                 |
+| `--json`                                         | everything          | Machine-readable output on stdout.                                                                                                                             |
+| `--help`, `-h`                                   | everything          | Usage text.                                                                                                                                                    |
+
+Sizes accept decimal units (`kb`, `mb`, `gb`, `tb`), binary units (`kib`, `mib`, `gib`) and bare bytes.
+
+## Worked examples
+
+The numbers below are representative; your files will differ. The shapes of the lines come straight from the
+receipt formatter.
+
+Slim a PDF to a target:
+
+```bash
+diet report.pdf --to 5mb
+```
+
+```text
+slimmed report.pdf: 41 MB → 4.7 MB (88.6% off, re-encoded 224 images: q70@50%) → report.diet.pdf
+```
+
+See what it weighs before deciding:
+
+```bash
+diet weigh report.pdf
+```
+
+```text
+report.pdf weighs 41 MB
+   90%  embedded images (37 MB)
+   10%  other (structure, fonts, text) (4.2 MB)
+```
+
+Dry run, then JSON for a script:
+
+```bash
+diet plan report.pdf --to 5mb
+diet report.pdf --to 5mb --json
+```
+
+```json
+{
+  "ok": true,
+  "action": "slim",
+  "file": "report.pdf",
+  "output": "report.diet.pdf",
+  "inputBytes": 41200000,
+  "outputBytes": 4700000,
+  "savedPercent": 88.6,
+  "plan": "balanced",
+  "method": "re-encoded 224 images: q70@50%"
+}
+```
+
+A target that cannot be met without visible loss is reported, not faked (exit 1, nothing written):
+
+```text
+report.pdf: TARGET_INFEASIBLE — Smallest without dropping below the balanced quality floor is ~9100000 bytes. Try a more aggressive plan (keto/crash), a lower floor (--force), or a higher target.
+```
+
+A folder, each file capped, to a chosen output directory:
+
+```bash
+diet ./photos --to-each 500kb --out ./photos-small --exclude "drafts,*.raw"
+```
+
+```text
+./photos → ./photos-small   3 files
+  slimmed 2 · copied 1 · kept 0 · refused 0
+  a.jpg  3.2 MB → 480 KB (85% off, ...)
+  ...
+  ────────────────────────────────────────────────────
+  total  ... (...% off)   ./photos-small
+```
+
+A whole-folder budget (the gentlest plan that fits is chosen for you):
+
+```bash
+diet ./site-assets --to-total 25mb
+```
+
+CI gate, failing the build when anything is too big:
+
+```bash
+diet check ./public --max 2mb --max-total 25mb
+```
+
+```text
+FAIL ./public   142 files, 31 MB
+  per-file ≤ 2.0 MB: 1 over
+    ✗  5.1 MB  img/hero.png
+  total 31 MB OVER budget 25 MB
+```
+
+`diet check` exits 0 on `PASS` and 1 on `FAIL`.
+
+## What it writes and where
+
+```text
+ input file                      output
+ ──────────────────────────────  ────────────────────────────────────────────
+ reports/report.pdf              reports/report.diet.pdf          (default)
+ reports/report.pdf --out dir    dir/report.pdf                   (dir must exist)
+ photos/a.png (became WebP)      photos/a.diet.webp               (extension follows the real bytes)
+
+ folder:  site/                  site.diet/                       (a SIBLING of the input, default)
+            ├─ a.pdf     ──►      ├─ a.pdf      slimmed
+            ├─ b.png     ──►      ├─ b.webp     slimmed + renamed after a format switch
+            ├─ c.txt     ──►      ├─ c.txt      copied through (not a recognized type)
+            └─ signed.pdf ─►      └─ signed.pdf refused: copied through untouched
+```
+
+- **The original is never modified.** The CLI has no in-place mode.
+- **Temp file, then atomic rename.** Every output is written to a hidden `.onadiet-<random>.tmp` file in the
+  destination directory and renamed into place, so a crash mid-write leaves at worst a stray temp file, never a
+  half-written output. On failure the temp file is removed. Folder mode stages each slimmed file to a temp file
+  in its own destination directory as it is produced (so memory stays bounded by `--concurrency`, not by tree
+  size) and renames it at commit.
+- **An existing output file is replaced.** Running `diet report.pdf` twice overwrites `report.diet.pdf`.
+- **The folder manifest is printed, not saved.** The per-file lines and totals go to stdout (or `--json`). The
+  CLI does not write a manifest file into the output tree. A manifest entry records one action per file:
+  `slimmed`, `copied`, `kept` (original already smallest), `refused` (copied through untouched, with a reason
+  such as `signed PDF`) or `skipped` (with a reason such as `filtered out`, `too large`, `unreadable`,
+  `aborted`, `stage failed`, `write failed` or an output-name collision).
+- **What a folder run never touches.** Symlinks are neither followed nor emitted; only regular files are read
+  (a FIFO, device or socket is ignored); depth is bounded to 64 levels and entries to 100,000; the output is
+  refused if it is inside the input tree or is itself a symlink; any output path that could escape the output
+  root is skipped as unsafe.
+- **No config, cache or network.** The CLI keeps no state between runs.
+
+## Safety guarantees
+
+- Never overwrites the original: the output path is compared by path and by filesystem identity (device and
+  inode), which also catches symlinks, case-insensitive filesystems and Unicode-normalization aliases.
+- Never writes a bigger file: if nothing beats the input, it keeps the original and says
+  `kept original (...) — nothing smaller to write.`
+- Writes atomically (see above).
+- Refuses to silently break a signed PDF (exit 4) unless you pass `--force`; refuses encrypted PDFs.
+- Reports what it measured. A target that cannot be met above the quality floor is an honest failure.
+
+## Exit codes
+
+| Code | Meaning                                                                                                                                                                                                    |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success: slimmed, kept original, dry run, weigh, `check` passed, checkup, help.                                                                                                                            |
+| `1`  | A budget or target failed: `check` over budget, `TARGET_INFEASIBLE`, or a `--to-total` budget that no plan fits or that the written tree overran.                                                          |
+| `2`  | Processing error: unreadable or unsupported file, `--max-input` exceeded, cannot write, encrypted PDF, aborted by `--timeout`, or any unexpected exception (`run` never throws, it always returns a code). |
+| `3`  | Invalid usage: unknown option, missing value, bad size, bad `--plan` or `--format`, conflicting flags.                                                                                                     |
+| `4`  | Unsafe operation blocked: signed PDF without `--force`, would overwrite the original, `--out` is a symlink or lies inside the input folder.                                                                |
+
+The bin sets `process.exitCode` and lets stdout flush, so piped output is never truncated.
+
+### How engine error codes map to exit codes
+
+`@onadiet/core` defines the error vocabulary; the CLI maps it like this:
+
+| Engine code         | Exit | What you see                                                                                                                |
+| ------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------- |
+| `SIGNED_PDF`        | `4`  | `<file>: SIGNED_PDF — Signed PDF — re-saving would invalidate the signature. Pass allowSigned to override.` (use `--force`) |
+| `TARGET_INFEASIBLE` | `1`  | `<file>: TARGET_INFEASIBLE — <detail with the smallest reachable size>`                                                     |
+| `UNKNOWN_PLAN`      | `3`  | Usually caught earlier as a usage error: `diet: --plan must be one of: cleanse, balanced, lowcarb, keto, crash.`            |
+| `INVALID_SIZE`      | `3`  | Usually caught earlier: `diet: --to needs a size (e.g. 5mb, 500kb).`                                                        |
+| `ENCRYPTED_PDF`     | `2`  | `<file>: ENCRYPTED_PDF — Encrypted/password-protected PDF.`                                                                 |
+| `UNSUPPORTED_INPUT` | `2`  | `<file>: UNSUPPORTED_INPUT — <detail>` (unparseable, animated image, ...)                                                   |
+| `ABORTED`           | `2`  | The `--timeout` deadline fired. A single file writes nothing; folder files become `skipped (aborted)`.                      |
+| `NOT_IMPLEMENTED`   | `2`  | Declared in core; nothing raises it today.                                                                                  |
+
+In folder mode these are **not** fatal per file: `SIGNED_PDF`, `ENCRYPTED_PDF`, `UNSUPPORTED_INPUT`,
+`TARGET_INFEASIBLE` and `NOT_IMPLEMENTED` become a `refused` entry (original copied through untouched, with a
+human reason), and `ABORTED` becomes `skipped`. One bad file never aborts the run.
+
+## What you see when something goes wrong
+
+Human mode prints `diet: <message>` to stdout; `--json` prints `{"ok": false, "error": "<message>"}`.
+
+| Situation                                                     | Message (abridged)                                                                                                 | Exit |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---- |
+| Unknown option / missing file / extra argument                | `diet: unknown option "--x"`, `diet: no file given.`, `diet: unexpected argument "..."` followed by the usage text | 3    |
+| Size flag without a valid size                                | `diet: --to needs a size (e.g. 5mb, 500kb).`                                                                       | 3    |
+| `check` without a budget                                      | `diet: check needs a budget: --max <size> (per file) or --max-total <size> (a folder)`                             | 3    |
+| `--to-each` with `--to-total`                                 | `diet: use --to-each (per file) OR --to-total (whole tree), not both`                                              | 3    |
+| `--to-total` with `--plan`                                    | `diet: --to-total chooses the plan to fit the budget — drop --plan (or use --to-each)`                             | 3    |
+| `--fast` with a target                                        | `diet: --fast skips the size search, so it cannot be combined with --to/--to-each/--to-total`                      | 3    |
+| `--to-each` / `--to-total` on a single file                   | `diet: --to-each is for folders — use --to on a single file`                                                       | 3    |
+| `--to` on a folder                                            | `diet: a folder needs --to-each (per file) or --to-total (whole tree), not --to`                                   | 3    |
+| File cannot be read                                           | `diet: cannot read "<file>"`                                                                                       | 2    |
+| Not a PDF, image or SVG                                       | `diet: "<file>" isn't a supported file (PDF, image: JPEG/PNG/WebP/AVIF, or SVG)`                                   | 2    |
+| Over `--max-input`                                            | `diet: "<file>" is <n> bytes — over the --max-input limit (<limit>)`                                               | 2    |
+| Output cannot be written (for example `--out` does not exist) | `diet: cannot write "<path>"`                                                                                      | 2    |
+| Output would be the original                                  | `diet: refusing to overwrite the original (in-place is not in v0.1)`                                               | 4    |
+| Folder `--out` is a symlink                                   | `diet: --out must not be a symlink ("<dir>")`                                                                      | 4    |
+| Folder `--out` inside the input                               | `diet: --out must be a separate folder outside the input ("<dir>")`                                                | 4    |
+| Folder run threw                                              | `diet: folder run failed: <reason>`                                                                                | 2    |
+| `--to-total` aborted by `--timeout`                           | `diet: --to-total was aborted before completing (timeout/cancel) — the budget verdict would be unreliable`         | 2    |
+| `--to-total` that no plan can fit                             | `<dir>: <budget> budget infeasible — the smallest this plan-sweep reaches is <size> ...`                           | 1    |
+| `--to-total` fit on the dry run but the written tree overran  | `... applied plan <plan> but the written total is <size>, over the <budget> budget ...`                            | 1    |
+
+A folder run that was cut short by `--timeout` still prints an honest manifest (unprocessed files shown as
+`skipped (aborted)`) and exits 2, so CI cannot mistake it for success.
+
+## Using it as a library
+
+The package also exports the engine API, so one import covers both the CLI and the library:
+
+```ts
+import { run, nodePorts, parseSize, resolvePlan, OnadietError } from 'onadiet'
+
+const result = await run(['weigh', 'report.pdf', '--json'], nodePorts)
+console.log(result.code, result.output) // 0 and a JSON string
+```
+
+`run(argv, ports)` never rejects: it always resolves to `{ code, output }`. All filesystem access goes through
+the injected `CliPorts` object (`nodePorts` is the real one), which is how the tests drive the whole CLI with
+in-memory fakes. Also exported: `parseArgs`, `HELP`, `COMMANDS`, and everything from `@onadiet/core`. To embed
+only the engine, depend on [`@onadiet/core`](https://www.npmjs.com/package/@onadiet/core) and an adapter
+instead.
+
+## How it is built
+
+| File            | Responsibility                                                                                                                                                               |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bin/diet.js`   | The executable. Calls `run(process.argv.slice(2), nodePorts)`, sets `process.exitCode`, writes the output.                                                                   |
+| `src/args.ts`   | Pure argv parser producing a typed command or a usage error, including every flag-conflict check.                                                                            |
+| `src/run.ts`    | Dispatch, adapter selection by sniffing the bytes (PDF, then image, then SVG), the never-overwrite guard, the `--to-total` plan sweep, and the engine-code to exit-code map. |
+| `src/folder.ts` | The tree walk and the two-phase folder run: decide in parallel (bounded pool), then commit serially in sorted order so the output is identical whatever the concurrency.     |
+| `src/ports.ts`  | The only filesystem contact: read, atomic write, stat, readdir, staged temp files, identity comparison.                                                                      |
+| `src/format.ts` | Pure receipt formatting for human text and `--json`.                                                                                                                         |
+
+## What watches it
+
+All in the repository's CI (`.github/workflows/ci.yml`):
+
+| Check                                          | What it guards in the CLI                                                                                                                                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm run lint`, `format:check`, `typecheck`   | Style, formatting and types. `lint:arch` also keeps the dependency direction (core never imports the CLI or adapters).                                                                                       |
+| `pnpm run test` (vitest, `packages/cli/tests`) | Unit tests for the argument parser, the folder runner, the ports, and the whole `run` flow against in-memory fakes, including the exit-code mapping. Runs on Node 22 and 24.                                 |
+| `pnpm run build` then `pnpm run smoke`         | The built `onadiet` package loads by name under `import` and `require`, exports `run` and `nodePorts`, and `run(['--help'])` returns exit 0.                                                                 |
+| Golden-corpus integration job                  | The CLI folder corpus slims real files end to end through the CLI on every pull request (`packages/cli/tests/integration`). It is also what exercises the PDF adapter on PRs that do not touch the PDF path. |
+
+A separate performance test (`pnpm run test:perf`, `packages/cli/tests/perf`) exists for folder throughput; CI
+does not run it. To run the CLI unit tests locally: `pnpm --filter onadiet test`.
 
 ## License
 

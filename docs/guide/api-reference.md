@@ -165,7 +165,7 @@ Supporting types (also exported): `RasterImage`, `EncodeParams`, `ImageFormat`, 
 
 ### Adapters: `pdf` / `image` / `svg`
 
-Each default-exports a `FormatAdapter`; wire it to bytes + a `SlimRequest`.
+Each exports a `FormatAdapter` by name (`pdfAdapter`, `imageAdapter`, `svgAdapter`; none has a default export); wire it to bytes + a `SlimRequest`.
 
 ```ts
 import { imageAdapter } from '@onadiet/image'
