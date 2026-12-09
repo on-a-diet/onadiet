@@ -15,7 +15,7 @@ report it privately — see [SECURITY.md](./SECURITY.md), not a public issue.
 
 ## Setup
 
-Requires Node ≥ 22 (see `.nvmrc`) and `pnpm` (via Corepack).
+Development needs Node 22.22.1 or newer (`.nvmrc` pins the 22 line) and `pnpm` (via Corepack). The published packages still run on Node ≥ 22.
 
 ```bash
 pnpm install
