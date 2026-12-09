@@ -158,6 +158,9 @@ export interface FolderFileEntry {
   readonly method?: string
   /** Why it was refused/skipped (e.g. "signed PDF"). */
   readonly reason?: string
+  /** Set when the file could not be read, staged or written — an I/O failure, not a refusal or a skip by
+   * choice. Such an entry is still `action: 'skipped'`; the CLI exits 2 when any entry has it. */
+  readonly failed?: true
 }
 
 /** Folder-wide roll-up. `files` counts everything that lands in the output (skipped excluded). */
@@ -168,6 +171,8 @@ export interface FolderTotals {
   readonly kept: number
   readonly refused: number
   readonly skipped: number
+  /** Skipped files that failed (could not be read, staged or written); a subset of `skipped`. */
+  readonly failed: number
   readonly inputBytes: number
   readonly outputBytes: number
   readonly savedBytes: number
@@ -192,6 +197,7 @@ export function aggregateFolder(entries: readonly FolderFileEntry[]): FolderMani
     kept: 0,
     refused: 0,
     skipped: 0,
+    failed: 0,
     inputBytes: 0,
     outputBytes: 0,
     savedBytes: 0,
@@ -199,6 +205,7 @@ export function aggregateFolder(entries: readonly FolderFileEntry[]): FolderMani
   }
   for (const e of entries) {
     totals[e.action] += 1
+    if (e.action === 'skipped' && e.failed === true) totals.failed += 1
     if (e.action === 'skipped') continue
     totals.files += 1
     totals.inputBytes += e.inputBytes

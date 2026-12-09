@@ -9,6 +9,7 @@ import {
   PDFNull,
   PDFNumber,
   PDFRawStream,
+  PDFStream,
   type PDFDocument,
   type PDFRef,
 } from 'pdf-lib'
@@ -22,11 +23,18 @@ export interface PdfImage {
   readonly width: number
   readonly height: number
   /**
-   * Safe to re-encode: a single-filter DCTDecode (JPEG) image in a Device gray/RGB colorspace with no
-   * decode parameters, soft-mask, color-key mask, or `/Decode` remap. Anything else is left untouched —
-   * re-encoding it would risk silent corruption (lost transparency, inverted colors, colorspace shift).
+   * Safe to re-encode: a single-filter DCTDecode (JPEG) image in a Device gray/RGB or ICC-based gray/RGB
+   * colorspace with no decode parameters, soft-mask, color-key mask, or `/Decode` remap. Anything else is
+   * left untouched — re-encoding it would risk silent corruption (lost transparency, inverted colors,
+   * colorspace shift).
    */
   readonly slimmable: boolean
+  /**
+   * Colour components the image's `/ColorSpace` declares (1 gray, 3 RGB), or `undefined` for a colorspace
+   * that is not supported. A re-encode must produce exactly this many channels, because the dictionary's
+   * `/ColorSpace` is kept as it is.
+   */
+  readonly colorComponents: 1 | 3 | undefined
 }
 
 /** Every image XObject in the document. */
@@ -42,6 +50,7 @@ export function findImages(doc: PDFDocument): PdfImage[] {
       width: numberEntry(obj, 'Width'),
       height: numberEntry(obj, 'Height'),
       slimmable: isSimplySlimmable(obj),
+      colorComponents: supportedColorComponents(obj.dict),
     })
   }
   return images
@@ -56,9 +65,11 @@ export function imageByteTotal(doc: PDFDocument): number {
 
 /**
  * Replace an image XObject in place with new JPEG (DCTDecode) bytes — the pattern proven by the capability
- * probe. Clones the original dict (preserving unrelated keys) and fixes dimensions/length/colorspace. Only
- * called on {@link PdfImage.slimmable} images, so there is no live SMask/Mask/Decode to worry about; we drop
- * those keys defensively anyway.
+ * probe. Clones the original dict (preserving unrelated keys) and fixes dimensions/length. `/ColorSpace`
+ * is deliberately left exactly as it was (for an ICC-based image, the same profile stream object): the new
+ * JPEG carries the same channels, so the samples keep their meaning. Only called on
+ * {@link PdfImage.slimmable} images, so there is no live SMask/Mask/Decode to worry about; we drop those keys
+ * defensively anyway.
  */
 export function replaceImageWithJpeg(
   doc: PDFDocument,
@@ -66,7 +77,6 @@ export function replaceImageWithJpeg(
   jpegBytes: Uint8Array,
   width: number,
   height: number,
-  channels: number,
 ): void {
   const dict = image.stream.dict.clone(doc.context)
   dict.set(PDFName.of('Width'), PDFNumber.of(width))
@@ -74,7 +84,6 @@ export function replaceImageWithJpeg(
   dict.set(PDFName.of('Length'), PDFNumber.of(jpegBytes.length))
   dict.set(PDFName.of('BitsPerComponent'), PDFNumber.of(8))
   dict.set(PDFName.of('Filter'), PDFName.of('DCTDecode'))
-  dict.set(PDFName.of('ColorSpace'), PDFName.of(channels === 1 ? 'DeviceGray' : 'DeviceRGB'))
   dict.delete(PDFName.of('SMask'))
   dict.delete(PDFName.of('DecodeParms'))
   dict.delete(PDFName.of('Decode'))
@@ -118,20 +127,42 @@ function numberEntry(stream: PDFRawStream, key: string): number {
 
 /**
  * True only for images we can faithfully round-trip: a single-filter DCTDecode stream with no decode
- * parameters, a Device gray/RGB colorspace, and no soft-mask / color-key mask / `/Decode` remap. Chained
- * filters, ICCBased/Indexed/CMYK/Separation colorspaces, and masked or decode-remapped images are all excluded.
+ * parameters, a supported gray/RGB colorspace (see {@link supportedColorComponents}), and no soft-mask /
+ * color-key mask / `/Decode` remap. Chained filters, other colorspaces, and masked or decode-remapped images
+ * are all excluded.
  */
 function isSimplySlimmable(stream: PDFRawStream): boolean {
   const dict = stream.dict
   if (!isSingleDctFilter(dict.lookup(PDFName.of('Filter')))) return false
   if (!hasNoDecodeParms(dict.lookup(PDFName.of('DecodeParms')))) return false
-  const cs = dict.lookup(PDFName.of('ColorSpace'))
-  if (cs !== PDFName.of('DeviceRGB') && cs !== PDFName.of('DeviceGray')) return false
+  if (supportedColorComponents(dict) === undefined) return false
   return (
     dict.lookup(PDFName.of('SMask')) === undefined &&
     dict.lookup(PDFName.of('Mask')) === undefined &&
     dict.lookup(PDFName.of('Decode')) === undefined
   )
+}
+
+/**
+ * The component count (1 gray, 3 RGB) of the image's colorspace when it is one we can re-encode without
+ * changing what the samples mean, else `undefined`. Supported: the names `/DeviceGray` and `/DeviceRGB`, and
+ * `[ /ICCBased stream ]` whose stream declares `/N 1` or `/N 3` (the profile itself is never parsed or
+ * touched — the colorspace entry is kept as is). Samples must be 8-bit when `/BitsPerComponent` is given.
+ * Left alone: ICC `/N 4` (CMYK), Indexed, Separation, DeviceN, Lab, CalRGB/CalGray and anything else.
+ */
+function supportedColorComponents(dict: PDFDict): 1 | 3 | undefined {
+  const bits = dict.lookup(PDFName.of('BitsPerComponent'))
+  if (bits !== undefined && !(bits instanceof PDFNumber && bits.asNumber() === 8)) return undefined
+  const cs = dict.lookup(PDFName.of('ColorSpace'))
+  if (cs === PDFName.of('DeviceGray')) return 1
+  if (cs === PDFName.of('DeviceRGB')) return 3
+  if (!(cs instanceof PDFArray) || cs.size() !== 2) return undefined
+  if (cs.lookup(0) !== PDFName.of('ICCBased')) return undefined
+  const profile = cs.lookup(1)
+  if (!(profile instanceof PDFStream)) return undefined
+  const n = profile.dict.lookup(PDFName.of('N'))
+  if (!(n instanceof PDFNumber)) return undefined
+  return n.asNumber() === 1 ? 1 : n.asNumber() === 3 ? 3 : undefined
 }
 
 /**

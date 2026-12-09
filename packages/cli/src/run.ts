@@ -329,8 +329,9 @@ async function runFolderMode(
   }
   // An aborted (timed-out/cancelled) run left an arbitrary suffix of files unprocessed — the manifest is
   // honest about it (skipped 'aborted' entries), but exit non-zero so a CI/script doesn't read it as success.
+  // A file that could not be read, staged or written fails the run the same way; the report still lists all.
   return {
-    code: aborted(signal) ? 2 : 0,
+    code: aborted(signal) || manifest.totals.failed > 0 ? 2 : 0,
     output: formatFolder(dir, outputDir, manifest, { json: options.json, dryRun }),
   }
 }
@@ -490,9 +491,14 @@ async function runFolderBudget(
     // the budget on what was ACTUALLY written. If the tree changed underneath us (a file added/grown between
     // planning and writing — each pass calls listFiles fresh) or an adapter isn't byte-deterministic, the
     // output can exceed the budget. Report that honestly (exit 1) rather than printing a false "fit".
+    // Precedence: a failed file (exit 2) beats overran (exit 1) and fit (exit 0). Failed files add nothing to
+    // the written total, so any budget verdict on this tree is unreliable and must never read as success.
+    // An infeasible sweep keeps exit 1: it writes nothing, and unreadable files only under-count its total,
+    // so "even crash overflows" holds regardless.
+    const failed = manifest.totals.failed > 0
     if (!dryRun && manifest.totals.outputBytes > budget) {
       return {
-        code: 1,
+        code: failed ? 2 : 1,
         output: formatFolderBudget(
           dir,
           outputDir,
@@ -503,7 +509,7 @@ async function runFolderBudget(
       }
     }
     return {
-      code: 0,
+      code: failed ? 2 : 0,
       output: formatFolderBudget(
         dir,
         outputDir,

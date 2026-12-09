@@ -24,6 +24,8 @@ interface Config {
   /** Absolute file path → contents. */
   readonly contents?: Readonly<Record<string, Uint8Array>>
   readonly readFail?: readonly string[]
+  /** Paths whose FIRST read succeeds but every later read fails (a file that vanishes before the copy-through re-read). */
+  readonly rereadFail?: readonly string[]
   readonly writeFail?: readonly string[]
   readonly readDirFail?: readonly string[]
   /** Force staging to disk to fail, exercising the in-memory fallback in planFile. */
@@ -37,11 +39,15 @@ function makePorts(cfg: Config): CliPorts & {
   const written = new Map<string, Uint8Array>()
   const staged = new Map<string, Uint8Array>() // tempPath → bytes, mirrors on-disk staged slim outputs
   let tempSeq = 0
+  const reads = new Map<string, number>()
   return {
     written,
     staged,
     readFile: async (path) => {
       if (cfg.readFail?.includes(path)) throw new Error('EACCES')
+      const n = (reads.get(path) ?? 0) + 1
+      reads.set(path, n)
+      if (n > 1 && cfg.rereadFail?.includes(path)) throw new Error('ENOENT: vanished')
       const found = cfg.contents?.[path]
       if (found === undefined) throw new Error(`ENOENT: ${path}`)
       return found
@@ -123,7 +129,7 @@ describe('runFolder — walk safety', () => {
     expect(readCalls).toBe(1) // read only the regular file, never the FIFO
   })
 
-  it('continues past an unreadable subdirectory (one bad dir ≠ whole run)', async () => {
+  it('records an unreadable subdirectory as a failure and continues (one bad dir ≠ whole run)', async () => {
     const ports = makePorts({
       children: {
         '/in': [entry('a.png', 'file'), entry('bad', 'dir')],
@@ -133,7 +139,13 @@ describe('runFolder — walk safety', () => {
       readDirFail: ['/in/bad'],
     })
     const m = await runFolder(ports, opts(), slimTo('x'))
-    expect(m.files.map((f) => f.path)).toEqual(['a.png']) // bad subtree dropped, run survives
+    expect(m.files.map((f) => f.path)).toEqual(['bad/', 'a.png']) // run survives; unreadable dirs are listed first
+    expect(m.files[0]).toMatchObject({
+      action: 'skipped',
+      reason: 'unreadable directory',
+      failed: true,
+    })
+    expect(m.totals.failed).toBe(1)
   })
 
   it('emits files in deterministic (sorted) order regardless of readdir order', async () => {
@@ -157,8 +169,31 @@ describe('runFolder — per-file degradation', () => {
       readFail: ['/in/a.png'],
     })
     const m = await runFolder(ports, opts(), slimTo('x'))
-    expect(m.files[0]).toMatchObject({ path: 'a.png', action: 'skipped', reason: 'unreadable' })
+    expect(m.files[0]).toMatchObject({
+      path: 'a.png',
+      action: 'skipped',
+      reason: 'unreadable',
+      failed: true,
+    })
+    expect(m.totals.failed).toBe(1)
     expect(ports.written.size).toBe(0)
+  })
+
+  it('records a copy-through file that cannot be re-read at commit as an unreadable failure', async () => {
+    const ports = makePorts({
+      children: { '/in': [entry('a.png', 'file'), entry('b.png', 'file')] },
+      contents: { '/in/a.png': bytes('aaaa'), '/in/b.png': bytes('bbbb') },
+      rereadFail: ['/in/a.png'],
+    })
+    const keep: DecideFile = async () => ({ action: 'copied', output: null })
+    const m = await runFolder(ports, opts(), keep)
+    expect(m.files.find((f) => f.path === 'a.png')).toMatchObject({
+      action: 'skipped',
+      reason: 'unreadable',
+      failed: true,
+    })
+    expect(m.files.find((f) => f.path === 'b.png')?.action).toBe('copied')
+    expect(m.totals.failed).toBe(1)
   })
 
   it('records a write failure as skipped without aborting', async () => {
@@ -171,6 +206,7 @@ describe('runFolder — per-file degradation', () => {
     expect(m.files.find((f) => f.path === 'a.png')).toMatchObject({
       action: 'skipped',
       reason: 'write failed',
+      failed: true,
     })
     expect(m.files.find((f) => f.path === 'b.png')?.action).toBe('slimmed') // the run continued
   })
@@ -366,7 +402,11 @@ describe('runFolder — bounded memory (staged outputs + size cap)', () => {
       stageFail: true, // e.g. output disk full — the OLD design buffered every such output in RAM
     })
     const m = await runFolder(ports, opts(), slimTo('slim'))
-    expect(m.files[0]).toMatchObject({ action: 'skipped', reason: 'stage failed' })
+    expect(m.files[0]).toMatchObject({
+      action: 'skipped',
+      reason: 'stage failed',
+      failed: true,
+    })
     expect(ports.written.size).toBe(0) // skipped, never buffered-then-written
     expect(ports.staged.size).toBe(0)
   })
@@ -388,7 +428,11 @@ describe('runFolder — bounded memory (staged outputs + size cap)', () => {
       writeFail: ['/out/a.png'],
     })
     const m = await runFolder(ports, opts(), slimTo('slim'))
-    expect(m.files[0]).toMatchObject({ action: 'skipped', reason: 'write failed' })
+    expect(m.files[0]).toMatchObject({
+      action: 'skipped',
+      reason: 'write failed',
+      failed: true,
+    })
     expect(ports.staged.size).toBe(0) // the orphaned temp was removed
   })
 
@@ -453,7 +497,7 @@ describe('runFolder — bounded memory (staged outputs + size cap)', () => {
       },
     }
     const m = await runFolder(ports, opts({ maxInputBytes: 1 }), slimTo('slim'))
-    expect(m.files[0]).toMatchObject({ action: 'skipped', reason: 'unreadable' })
+    expect(m.files[0]).toMatchObject({ action: 'skipped', reason: 'unreadable', failed: true })
   })
 })
 

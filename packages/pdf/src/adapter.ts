@@ -158,7 +158,7 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
       throwIfAborted(request.signal) // the apply loop is a second bank of full encodes — stay cancellable
       const encoded = await sharpImageCodec.encode(lever.raster, chosen.params)
       const meta = await sharpImageCodec.decode(encoded)
-      replaceImageWithJpeg(doc, lever.image, encoded, meta.width, meta.height, meta.channels)
+      replaceImageWithJpeg(doc, lever.image, encoded, meta.width, meta.height)
       methods.add(describe(chosen.params))
       applied += 1
     }
