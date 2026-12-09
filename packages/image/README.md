@@ -382,10 +382,10 @@ up-direction figure, where downscaled candidates are resampled back to the origi
 
 | Image (original)               | mode | `lowcarb` (floor 0.96) | `balanced` (0.90)  | `keto` (0.80)         |
 | ------------------------------ | ---- | ---------------------- | ------------------ | --------------------- |
-| photograph (421 KB JPEG)       | keep | 319 KB, SSIM 0.982     | 189 KB, 0.944      | 49 KB, 0.814 (webp) † |
-| flat illustration (1.0 MB PNG) | auto | 25 KB, 0.986 (webp)    | 8 KB, 0.982 (avif) | 4 KB, 0.975 (avif)    |
+| photograph (421 KB JPEG)       | keep | 319 KB, SSIM 0.982     | 189 KB, 0.944      | 38 KB, 0.803 (avif) † |
+| flat illustration (1.0 MB PNG) | auto | 25 KB, 0.986 (webp)    | 9 KB, 0.981 (webp) | 4 KB, 0.975 (avif)    |
 
-† `keto` and `crash` switch format implicitly, so the photograph's `keto` cell is WebP even in `keep` mode; the
+† `keto` and `crash` switch format implicitly, so the photograph's `keto` cell is AVIF even in `keep` mode; the
 mode column governs only the `lowcarb` and `balanced` cells.
 
 On the photograph the floors bind and both bytes and quality fall monotonically across plans. On flat graphics

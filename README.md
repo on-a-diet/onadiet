@@ -93,21 +93,21 @@ Ask for a target instead of a plan (`--to 5mb`) and the search stops as soon as 
 target can't be reached without dropping below the plan's quality floor, it **refuses honestly** (keeps your
 original, and tells you the smallest it could hit and to try a more aggressive plan). It never fakes the win.
 
-**Standalone images (v0.2)** get the same treatment, proven on a real photo + graphics golden corpus
+**Standalone images** get the same treatment, proven on a real photo + graphics golden corpus
 (license-clean; NASA public-domain "Blue Marble" + original artwork). Same floors, plus a **format-switch**
 lever — `--format auto` re-encodes to the smallest floor-holding format (WebP/AVIF):
 
 | Image                      | `balanced` (keep format)  | `balanced --format auto` |
 | -------------------------- | ------------------------- | ------------------------ |
 | Photo (JPEG, 421 KB)       | 189 KB (~55%), SSIM 0.944 | 189 KB — JPEG still wins |
-| Flat graphic (PNG, 1.0 MB) | 210 KB (~79%), SSIM 0.983 | **8 KB (~99%)** → AVIF   |
+| Flat graphic (PNG, 1.0 MB) | 210 KB (~79%), SSIM 0.983 | **9 KB (~99%)** → WebP   |
 
 On a real photograph `lowcarb` holds 0.982 SSIM (above its 0.96 floor) at ~24% smaller; on palette-friendly
 graphics the WebP/AVIF switch takes savings past 99% while SSIM stays ~0.98. (SSIM measured the honest way —
 a downscaled result is compared back at full size, so the number counts the downscale's cost.) Measured,
 never estimated.
 
-**SVG** (v0.2) gets its own vector pipeline via `svgo` — the diet plans map to optimization aggressiveness
+**SVG** gets its own vector pipeline via `svgo` — the diet plans map to optimization aggressiveness
 (float precision is the quality knob), and `cleanse` is genuinely lossless (strips editor cruft, leaves the
 geometry). A representative editor export slims **58%** on `cleanse` up to **78%** on `crash`, output always
 valid SVG.
@@ -125,8 +125,8 @@ times vary by machine, so the **ratios** are the point (reproduce them yourself;
 | `cleanse`              | ~instant | 0% — lossless no-op            |
 | `lowcarb`              | 1.4 s    | 24% smaller (keep format)      |
 | `balanced` _(default)_ | 2.2 s    | 55% smaller (keep format)      |
-| `keto`                 | 5.8 s    | 88% smaller (auto → WebP/AVIF) |
-| `crash`                | 4.0 s    | 98% smaller (auto → WebP/AVIF) |
+| `keto`                 | 5.8 s    | 91% smaller (auto → WebP/AVIF) |
+| `crash`                | 4.0 s    | 99% smaller (auto → WebP/AVIF) |
 
 The multi-format plans (`keto`, `crash`, `--format auto`) search their candidate formats **concurrently**, so
 they land **~1.6× faster** than a serial search (measured back-to-back: `keto` 9.0 s → 5.8 s) — same bytes
@@ -285,7 +285,7 @@ Files/PDF is the launch wedge — v1 ships _only_ that, and earns each next rung
 
 ## Status & roadmap
 
-Built and published. PDF, images, SVG and folders work end to end, all five packages are on npm at `0.1.1`,
+Built and published. PDF, images, SVG and folders work end to end, all five packages are on npm at `0.2.0`,
 and the Homebrew tap and the Claude Code Skill are shipped; a cross-agent MCP server is the remaining channel.
 Build order: **PDF-to-a-target-size (safe) → images/SVG as table-stakes → folder budgets → agent Skill → the
 franchise**. See [docs/ROADMAP.md](./docs/ROADMAP.md).

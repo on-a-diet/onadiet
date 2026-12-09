@@ -1,6 +1,6 @@
 {
   "name": "@onadiet/pdf",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "description": "onadiet PDF adapter: detect · weigh · slim PDFs by re-encoding embedded images (pdf-lib + sharp/mozjpeg). Permissive-only, standard formats out.",
   "keywords": [
@@ -61,7 +61,7 @@
   "dependencies": {
     "@onadiet/core": "workspace:*",
     "pdf-lib": "^1.17.1",
-    "sharp": "^0.34.4"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@onadiet/testkit": "workspace:*",

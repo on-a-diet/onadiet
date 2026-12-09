@@ -4,21 +4,37 @@ packages:
 # Single source of truth for shared tooling versions — every package.json references these as
 # "catalog:". Bump here once; pnpm applies it everywhere.
 #
-# TypeScript is deliberately HELD at ~6.0: typescript-eslint 8.64 peers `typescript >=4.8.4 <6.1.0`, so
+# TypeScript is deliberately HELD at ~6.0: typescript-eslint 8.74 peers `typescript >=4.8.4 <6.1.0`, so
 # TS 7 breaks the type-aware lint stack. Taking TS 7 needs a coordinated typescript-eslint major bump —
 # do that as its own change, not a routine dependency bump.
 catalog:
   typescript: ~6.0.3
-  tsup: ^8.5.1
-  vite: ^8.1.3
-  vitest: ^4.1.10
-  '@types/node': ^26.1.1
-  eslint: ^10.7.0
+  tsup: ^9.0.0
+  vite: ^8.4.0
+  vitest: ^5.1.2
+  '@types/node': ^22.20.7
+  eslint: ^10.16.0
   '@eslint/js': ^10.0.1
-  typescript-eslint: ^8.64.0
-  prettier: ^3.9.5
-  dependency-cruiser: ^18.1.0
-  turbo: ^2.10.5
-  '@changesets/cli': ^2.31.0
+  typescript-eslint: ^8.74.0
+  prettier: ^3.10.1
+  dependency-cruiser: ^18.9.0
+  turbo: ^2.11.13
+  '@changesets/cli': ^3.1.0
   husky: ^9.1.7
-  lint-staged: ^17.0.8
+  lint-staged: ^17.6.3
+
+# Supply-chain cooldown: never resolve a version published less than 7 days ago, even on a frozen install. A
+# compromised release is usually caught and yanked within days. In MINUTES.
+minimumReleaseAge: 10080
+
+# `pnpm run` and `pnpm exec` never install on their own: a manifest that drifted from the lockfile fails loudly
+# instead of being silently re-resolved inside a commit hook.
+verifyDepsBeforeRun: error
+
+# Dependency install scripts are off unless listed here (pnpm 11 and later fail the install on any that are neither
+# allowed nor denied). Both are denied: esbuild's and sharp's install scripts only re-verify the native binary each
+# already ships as an optional per-platform package, so a platform that lacks the binary fails at the first load,
+# which the `smoke` script exercises (it loads sharp through @onadiet/image and @onadiet/pdf).
+allowBuilds:
+  esbuild: false
+  sharp: false

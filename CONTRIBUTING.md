@@ -15,19 +15,18 @@ report it privately — see [SECURITY.md](./SECURITY.md), not a public issue.
 
 ## Setup
 
-Requires Node ≥ 22 (see `.nvmrc`) and `pnpm` (via Corepack).
+Development needs Node 22.22.1 or newer (`.nvmrc` pins the 22 line) and `pnpm` (via Corepack). The published packages still run on Node ≥ 22.
 
 ```bash
 pnpm install
-pnpm run check   # lint · format:check · typecheck · test · build · smoke
+pnpm run check   # lint · format:check · typecheck · test · test:release · check:release · build · smoke
 ```
 
 ## The bar
 
-**A fresh clone passes `install → lint → format:check → typecheck → test → build` (plus the package-import
-`smoke`) with no manual setup.** CI runs the same on every push/PR across Node 22 & 24. Nothing merges red.
+**A fresh clone passes `install → lint → format:check → typecheck → test → test:release → check:release → build → smoke` with no manual setup.** CI runs the same on every push/PR across Node 22 & 24. Nothing merges red.
 
-Individual scripts: `pnpm run lint` · `format` / `format:check` · `typecheck` · `test` · `build` · `smoke`.
+Individual scripts: `pnpm run lint` · `format` / `format:check` · `typecheck` · `test` · `test:release` · `check:release` · `build` · `smoke`.
 
 ## Layout
 
@@ -58,6 +57,8 @@ Adapters depend on `@onadiet/core`, never the reverse (enforced by `.dependency-
 
 ## Releasing
 
-Releases are **automated** — Changesets + npm OIDC trusted publishing, behind a human approval gate. You
-don't publish by hand; just add a changeset in your PR (`pnpm changeset`). The full flow (and the one-time
-setup) is in [RELEASING.md](./RELEASING.md).
+Releases are **automated** — a pushed `vX.Y.Z` tag starts a verified publish via npm OIDC trusted publishing,
+behind a human approval gate. You don't publish by hand. In a PR that changes what a package ships, add a changeset
+(`pnpm changeset`, which carries only the bump type) and a user-facing line under `## [Unreleased]` in
+[`CHANGELOG.md`](./CHANGELOG.md). A maintainer cuts the release. The full flow (and the one-time setup) is in
+[RELEASING.md](./RELEASING.md).

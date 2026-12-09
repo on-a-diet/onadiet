@@ -37,7 +37,7 @@ published in the README. **v0.1 is done** — the PDF-to-a-target wedge works en
 safely, with honest receipts. By design, the npm publish waited for the distribution milestone;
 versions stayed `0.0.0` until the coordinated `0.1.0` first release (now shipped — see [Status](#status)).
 
-**v0.2 — standalone images & SVG, DONE.** Shipped in four parts: the raster path
+**Roadmap milestone v0.2 — standalone images & SVG, DONE.** Shipped in four parts: the raster path
 `@onadiet/image` (JPEG/PNG/WebP/AVIF, the format-switch lever, content heuristic, SSIM floors); the
 shared conformance testkit `@onadiet/testkit` + ssim→core; the image golden corpus + measured floor
 re-tune — the v0.1 floors held and stand; and the SVG vector path `@onadiet/svg` (svgo, float
@@ -70,14 +70,15 @@ with published numbers — see [Performance](#performance-cross-cutting)); relea
 keywords, the two missing adapter READMEs, the canonical API reference). **Then the project went public and
 shipped:** open-source at `on-a-diet/onadiet` (Apache-2.0, noreply-only history, leak-scan gate) with **all
 five packages live on npm** (unscoped `onadiet` + `@onadiet/{core,pdf,image,svg}`, a coordinated
-`0.1.0` first release, now `0.1.1`), and the marketing site live at
+`0.1.0` first release, now `0.2.0`), and the marketing site live at
 [onadiet.pages.dev](https://onadiet.pages.dev) (Cloudflare Pages, auto-deploy — homepage demo + measured
-benchmarks, a Why/comparison page, a Docs/usage page). All five packages are now at `0.1.1` on npm.
-**Distribution:** npm, the Homebrew tap, and a Claude Code **Skill** (plugin + marketplace — `/plugin install onadiet`) are shipped; a cross-agent **MCP server** is the remaining channel. The automated publish
-workflow (`.github/workflows/release.yml`: Changesets auto release-PR + a gated publish job using **npm
-Trusted Publishing (OIDC)** + `--provenance`, no npm token) is added — replacing the by-hand `0.1.x`
-releases; activation needs a one-time per-package trusted-publisher config on npm + a required reviewer on
-the `release` environment.
+benchmarks, a Why/comparison page, a Docs/usage page). All five packages are now at `0.2.0` on npm.
+**Distribution:** npm, the Homebrew tap, and a Claude Code **Skill** (plugin + marketplace — `/plugin install onadiet`) are shipped; a cross-agent **MCP server** is the remaining channel. A release now
+starts when a maintainer pushes a `vX.Y.Z` tag (`.github/workflows/release.yml`): all five published packages move
+together at one version, a read-only `verify` job packs and leak-scans the tarballs, and after one approval on the
+`release` environment a gated `publish` job publishes those exact tarballs with **npm Trusted Publishing (OIDC)**,
+a pinned npm and `--provenance`, no npm token. It replaces the by-hand `0.1.x` releases; the Trusted Publisher
+bindings have not yet been exercised by a release. See [`RELEASING.md`](../RELEASING.md).
 
 **PDF readability floor, shipped.** On top of the unchanged SSIM floor, a PDF page image is never downscaled below
 a per-plan minimum effective resolution (`lowcarb` 200 ppi, `balanced` 150, `keto` 120; `cleanse` and `crash`
@@ -126,14 +127,14 @@ Public-name + handle reservations.
       **The CLI ships unscoped as `onadiet`** (bin `diet`).
 - [x] **GitHub org** `on-a-diet` — created; home of the project (`on-a-diet/onadiet`).
 - [x] **GitHub repo** `on-a-diet/onadiet` — created + pushed.
-- [x] **Unscoped npm `onadiet`** — **published at `0.1.0`** (graduated from the `0.0.0` placeholder; now `0.1.1`). The
+- [x] **Unscoped npm `onadiet`** — **published at `0.1.0`** (graduated from the `0.0.0` placeholder; now `0.2.0`). The
       CLI ships unscoped as `onadiet`, bin `diet`, so `npx onadiet` / `npm i -g onadiet` work. _Decided:
       unscoped CLI over `@onadiet/cli` — better DX._
 - [ ] **JSR scope** `@onadiet` — **deferred** (3-scope-at-a-time limit; scoped npm already protects the
       code names; do later).
 - [ ] **Domain** (`onadiet.dev` / `.sh`) — **deferred** (costs money; grab right before launch, not now).
 - [ ] **crates.io `onadiet`** — only if a Rust core ever happens (low priority).
-- [x] **Homebrew tap** — shipped: [`on-a-diet/homebrew-tap`](https://github.com/on-a-diet/homebrew-tap) (`brew tap on-a-diet/tap && brew install onadiet`); homebrew-core (bare `brew install`) once notable. The tap **self-updates from npm** on a schedule (bumps its own formula via the built-in `GITHUB_TOKEN` — no PAT), so releases don't push to it.
+- [x] **Homebrew tap** — shipped: [`on-a-diet/homebrew-tap`](https://github.com/on-a-diet/homebrew-tap) (`brew tap on-a-diet/tap && brew install onadiet`); homebrew-core (bare `brew install`) once notable. The formula is bumped by hand today; a sync from npm (taking only versions that carry npm provenance) is added to the tap after the first tag-flow release.
 
 Binary: `diet` (alias `onadiet`). Wordmark: "on a diet". Every identifier: `onadiet`.
 
@@ -193,7 +194,7 @@ verified available + permissive in the pinned sharp; the SizeSearch kernel + SSI
       `FormatAdapter` / `ImageCodec` / `QualityMetric` conformance suites so `@onadiet/image` proves the same
       contract as `@onadiet/pdf`; SSIM test moved into `@onadiet/core` (self-contained, keeping core a
       dependency leaf); `@onadiet/pdf` re-exports `ssimMetric`.
-- [x] **Image golden corpus + measured floor re-tune** — a license-clean corpus (NASA public-domain "Blue Marble" photo + the author's own graphic + RGBA card) drives the real `slim` pipeline in a dedicated `test:integration` job with measured before/after + up-direction SSIM. The v0.1 floors (0.96 / 0.90 / 0.80) were **re-measured on standalone images and left unchanged** — each plan holds its floor and binds sensibly on the photo (`lowcarb` 0.982 ≥ 0.96, `balanced` 0.944, `keto` 0.814), bytes _and_ quality monotonic across plans. (Confirms the floors are enforced + behave sensibly; not a claim they're provably optimal.) Benchmark in the README + the [images guide](./guide/images.md#measured-results).
+- [x] **Image golden corpus + measured floor re-tune** — a license-clean corpus (NASA public-domain "Blue Marble" photo + the author's own graphic + RGBA card) drives the real `slim` pipeline in a dedicated `test:integration` job with measured before/after + up-direction SSIM. The v0.1 floors (0.96 / 0.90 / 0.80) were **re-measured on standalone images and left unchanged** — each plan holds its floor and binds sensibly on the photo (`lowcarb` 0.982 ≥ 0.96, `balanced` 0.944, `keto` 0.803), bytes _and_ quality monotonic across plans. (Confirms the floors are enforced + behave sensibly; not a claim they're provably optimal.) Benchmark in the README + the [images guide](./guide/images.md#measured-results).
 - [x] **SVG** (`@onadiet/svg`, `svgo`) — the vector path. A separate pipeline (no raster,
       no SSIM, no downscale): plans map to svgo aggressiveness with float precision as the quality knob;
       `cleanse` is genuinely lossless (real cruft removal, unlike the raster no-op). CLI routes `.svg`
@@ -253,14 +254,16 @@ version machinery now runs. `changeset status` confirms the accumulated v0.4 cha
 - [x] **Release-readiness (standards) pass:** per-package `engines`/`bugs`/`sideEffects`, tsup target →
       node22, CI actions SHA-pinned, README CI badge + build-from-source; the mandated **API reference**
       at [docs/guide/api-reference.md](guide/api-reference.md); `testkit` + `examples` READMEs added.
-- [x] **npm publish — done.** All five packages first published at `0.1.0`, now `0.1.1` (unscoped `onadiet` CLI, bin `diet`;
+- [x] **npm publish — done.** All five packages first published at `0.1.0`, now `0.2.0` (unscoped `onadiet` CLI, bin `diet`;
       scoped `@onadiet/{core,pdf,image,svg}`) as one coordinated first release — run manually with
       `changeset publish`.
 - [x] **Automated publish workflow** — [`.github/workflows/release.yml`](../.github/workflows/release.yml):
-      Changesets auto release-PR + a **gated** publish job (the `release` environment) that publishes
-      tokenlessly via **npm Trusted Publishing (OIDC)** with `--provenance`. Replaces the by-hand `0.1.x`
-      releases. Activation needs the one-time per-package trusted-publisher config + a required reviewer on
-      the `release` environment.
+      a pushed `vX.Y.Z` tag starts a read-only `verify` job (gate, pack, tarball leak scan), then a **gated**
+      `publish` job (the `release` environment, which admits only version tags) publishes those exact tarballs
+      tokenlessly via **npm Trusted Publishing (OIDC)** with `--provenance`, and a last job checks the registry before
+      it creates the GitHub Release. One hand-written root `CHANGELOG.md`; Changesets only bumps the versions.
+      Replaces the by-hand `0.1.x` releases and the earlier release workflow, whose publish job never ran.
+      Still owed: the first release through it, and a by-eye check of each package's Trusted Publisher binding.
 - [x] **Homebrew formula — shipped** in [`on-a-diet/homebrew-tap`](https://github.com/on-a-diet/homebrew-tap): `brew tap on-a-diet/tap && brew install onadiet` (verified installing on macOS; homebrew-core submission once notable).
 - [x] A Claude Code **Skill** wrapping the CLI — shipped as a plugin + marketplace (`/plugin marketplace add on-a-diet/onadiet` → `/plugin install onadiet`); portable [`SKILL.md`](../skills/onadiet/SKILL.md) follows the open [Agent Skills](https://agentskills.io) standard. (A cross-agent **MCP server** is a later thin wrapper.)
 - [x] **Marketing site — live** at [onadiet.pages.dev](https://onadiet.pages.dev) (Cloudflare Pages,
@@ -377,8 +380,8 @@ promotes on round-up; CLI not-implemented → exit 2 (not 1); smoke `await` fix;
 
 - ~~_minor_ · CI actions on floating tags → pin to commit SHAs~~ **DONE** — pinned (Dependabot actions + 30-day cooldown keeps them current).
 - _minor_ · no TS-7 forward-compat `--noEmit` gate (`typescript-next` run alongside the stable compiler); code is checked on stable TS 6. → v0.1.
-- _minor_ · publish provenance (OIDC + `--provenance`) not wired. → v0.4 (first publish).
-- _minor_ · `minimumReleaseAge` is a no-op on pnpm 9.x — either bump to pnpm ≥10.16 or rely on the Dependabot cooldown (current choice). → revisit at a pnpm-10 bump.
+- _minor_ · publish provenance (OIDC + `--provenance`) is wired but unexercised: `0.1.0` and `0.1.1` were published by hand without it. → the first tagged release.
+- ~~_minor_ · `minimumReleaseAge` is a no-op on pnpm 9.x~~ **DONE** — the repo is on pnpm 12, which enforces a 7-day `minimumReleaseAge` in `pnpm-workspace.yaml`, frozen installs included.
 - _nit_ · pure-core ESLint `process` selector misses destructuring/`globalThis`; add a `@/` path alias if import depth grows; golden-corpus harness → v0.1.
 
 **v0.1 review: core seams + SizeSearch (3 parallel lenses).** Fixed in-phase: infeasibility now
@@ -528,7 +531,7 @@ cross-format "smallest wins", keto/crash auto-switch, cleanse, never-bigger, and
   license-clean 3-image corpus (photo + graphic + RGBA card) in a dedicated `test:integration` job; floors
   re-measured and stand.
 - _done_ · ~~**SVG** path.~~ Shipped `@onadiet/svg` (svgo) + CLI routing + golden
-  corpus. **v0.2 is complete — next is the tag.**
+  corpus. **Roadmap milestone v0.2 (standalone images and SVG) is complete.**
 
 **v0.2 SVG (`@onadiet/svg`) review.** Adversarial pass (correctness+security lens; a manual pass first, then
 the subagent lens after a session-limit reset). Fixed in-phase: a **HIGH silent-corruption bug** — `slim`
@@ -613,6 +616,27 @@ so a future guard change can't corrupt the "which plan fits" verdict (defense in
   `--format auto`. **Fixed before merge** (review-gate HIGH): `SlimRequest.serialFormats` — the folder runner
   searches each file's formats serially (the file pool already fills the cores), so peak memory stays one
   raster per in-flight file exactly as before; the concurrent win is kept for the standalone/server slim.
+
+**First code scan (CodeQL default setup, on since 2026-12-09), and its review.** Six alerts on `main`, plus two
+findings of the review of the fix. Fixed in-phase, each with a test that a crafted input finishes in well under a
+second (the old code took seconds) and a differential run of a million random inputs showing valid input reads as
+before (a one-off check, not kept in the repository): `parseSize` in `@onadiet/core` matched a pattern with a whitespace run on both sides of the optional unit, so
+an invalid size padded with spaces took quadratic time (100,000 spaces, about 8 seconds), and now trims, then matches
+a pattern no two quantifiers can share; the SVG adapter found its root tag with one regex that restarted at every
+`<svg`, so a run of unclosed ones took quadratic time (200 KB, about 5 seconds; found by the review, not the scan),
+and now takes two linear scans. **Deferred:**
+
+- _minor_ · `scripts/site/html.mjs` (four alerts: a script-tag filter and multi-character sanitization). Site tooling,
+  run only on this repository's own pages and never published; fix each or dismiss it with its reason. → the next
+  site-tooling change.
+- _minor_ · `--include`/`--exclude` globs compile each `*` to `[^/]*`, so a pattern with many stars takes polynomial
+  time in the length of a path segment: `*a*a*a*a` took 129 ms on a 201-character name, 2.1 s on 401 and 31 s on 801.
+  The pattern is the user's own and a segment holds at most 255 bytes on common filesystems, so only an unusual
+  pattern of the user's own slows their own run. Match the stars without backtracking. → when the glob matcher next
+  changes.
+- _nit_ · `scripts/verify-published.mjs` builds the registry URL with `name.replace('/', '%2f')`, flagged as
+  incomplete sanitization. A package name holds at most one slash and the names come from the repository's own list,
+  so nothing reaches it; `replaceAll` would say so plainly. → the next release-script change.
 
 **PDF readability floor review (correctness · security · code quality · testing · docs lenses).** Fixed in-phase:
 document-wide work budgets with per-stream memoization and cancellation, pixel size taken from the decoded raster

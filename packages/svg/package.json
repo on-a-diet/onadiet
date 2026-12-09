@@ -1,6 +1,6 @@
 {
   "name": "@onadiet/svg",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "description": "onadiet SVG adapter: detect · weigh · slim SVG vector files losslessly-to-aggressively via svgo (strip editor cruft, collapse, reduce precision). Permissive-only, no rasterization.",
   "keywords": [
@@ -60,7 +60,7 @@
   },
   "dependencies": {
     "@onadiet/core": "workspace:*",
-    "svgo": "^4.0.2"
+    "svgo": "^4.1.0"
   },
   "devDependencies": {
     "@onadiet/testkit": "workspace:*",
