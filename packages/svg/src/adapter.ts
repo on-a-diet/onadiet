@@ -67,9 +67,19 @@ function detect(input: Uint8Array): boolean {
   return looksLikeSvg(input)
 }
 
+/** The first `<svg …>` tag, or `''` when there is none or it is never closed. */
+function rootTag(svg: string): string {
+  // Two linear scans: a single regex that searched for "<svg" then its ">" restarted at every "<svg" and took
+  // quadratic time on a run of unclosed ones.
+  const start = svg.search(/<svg\b/i)
+  if (start < 0) return ''
+  const end = svg.indexOf('>', start)
+  return end < 0 ? '' : svg.slice(start, end + 1)
+}
+
 /** The `WxH` of an SVG from its width/height attrs, else its viewBox, else `null`. Cheap regex, no parse. */
 function parseDimensions(svg: string): string | null {
-  const open = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? ''
+  const open = rootTag(svg)
   const w = /\bwidth\s*=\s*["']?([\d.]+)/i.exec(open)?.[1]
   const h = /\bheight\s*=\s*["']?([\d.]+)/i.exec(open)?.[1]
   if (w !== undefined && h !== undefined) return `${w}×${h}`

@@ -23,6 +23,30 @@ describe('parseSize', () => {
     expect(() => parseSize('abc')).toThrowError(OnadietError)
     expect(() => parseSize('5zb')).toThrowError(/Unknown size unit/)
   })
+
+  it('accepts any surrounding or inner whitespace, including tabs, newlines and Unicode spaces', () => {
+    const nbsp = String.fromCharCode(0xa0)
+    const bom = String.fromCharCode(0xfeff)
+    const ideographic = String.fromCharCode(0x3000)
+    expect(parseSize('\t2.5 MiB\n')).toBe(2_621_440)
+    expect(parseSize('5\tmb')).toBe(5_000_000)
+    expect(parseSize(' 1024 ')).toBe(1024)
+    expect(parseSize(nbsp + '5' + ideographic + 'mb' + bom)).toBe(5_000_000)
+  })
+
+  it('names the input exactly as given when it is not a size', () => {
+    expect(() => parseSize('  5 zz!  ')).toThrowError('Not a valid size: "  5 zz!  "')
+  })
+
+  it('refuses a whitespace-padded invalid input in well under a second, not quadratic time', () => {
+    // A pattern with a whitespace run on both sides of the optional unit can split the same spaces many ways;
+    // each of these took seconds that way.
+    for (const padded of ['1' + ' '.repeat(100_000) + '!', '1' + ' '.repeat(100_000) + 'mb!']) {
+      const started = performance.now()
+      expect(() => parseSize(padded)).toThrowError(/Not a valid size/)
+      expect(performance.now() - started).toBeLessThan(1_000)
+    }
+  })
 })
 
 describe('formatBytes', () => {
