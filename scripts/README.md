@@ -8,11 +8,13 @@ themselves are in [`RELEASING.md`](../RELEASING.md).
  pull request (ci.yml)                    tag push vX.Y.Z (release.yml)
  ─────────────────────                    ─────────────────────────────
  pnpm run test:release                    verify job
- check-release.mjs --environment            check-release.mjs --environment --tag vX.Y.Z
-                                            changelog-section.mjs   (notes exist?)
- local: pnpm run check                      audit-release.mjs       (advisories?)
-   -> check-release.mjs (offline)           pnpm pack -> verify-tarballs.mjs --require-extra --from <dir>
-   -> smoke.cjs                           publish job   (runs none of these; publishes the checked tarballs)
+ check-release.mjs --environment            check-release.mjs --tag vX.Y.Z
+                                              changelog-section.mjs   (inside --tag: notes exist?)
+ local: pnpm run check                      check-release.mjs --environment
+   -> check-release.mjs (offline)           audit-release.mjs       (advisories?)
+   -> smoke.cjs                             smoke.cjs, then pnpm pack
+                                            verify-tarballs.mjs --require-extra --from <dir>
+                                          publish job   (runs none of these; publishes the checked tarballs)
                                           github-release job
                                             verify-published.mjs    (did it land?)
                                             changelog-section.mjs   (the Release notes)
@@ -36,12 +38,12 @@ pnpm run build && pnpm run smoke
 The release-setup check. Offline it verifies that `PUBLISHED_PACKAGES` in `release.yml` names exactly the publishable
 manifests under `packages/`, that every publishable package is at one version, and that every pending changeset
 names only public, known packages. Runs on every pull request (`--environment`), in `pnpm run check` (offline) and in
-the `verify` job (`--environment --tag`).
+the `verify` job (`--tag`, then `--environment`, two steps).
 
-| Flag            | Effect                                                                                                                                       |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--environment` | Also reads the GitHub `release` environment: it must exist, have a reviewer, and admit exactly the tag pattern `v*.*.*`. Needs network.      |
-| `--tag vX.Y.Z`  | Also checks the tag against the tree: every manifest at X.Y.Z, no pending changeset, and a non-empty `## [X.Y.Z]` section in `CHANGELOG.md`. |
+| Flag            | Effect                                                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--environment` | Also reads the GitHub `release` environment: it must exist, have a reviewer, and admit the `v*.*.*` tag pattern and no pattern that matches every ref. Needs network. |
+| `--tag vX.Y.Z`  | Also checks the tag against the tree: every manifest at X.Y.Z, no pending changeset, and a non-empty `## [X.Y.Z]` section in `CHANGELOG.md`.                          |
 
 Inputs: `.github/workflows/release.yml`, `packages/*/package.json`, `.changeset/*.md`, `CHANGELOG.md`, the root
 `package.json` repository URL. Environment variables: `GITHUB_TOKEN` for `--environment`;
@@ -61,7 +63,7 @@ Errors, each naming what to fix:
   changelog section is missing, empty or too large.
 
 ```text
-node ./scripts/check-release.mjs --environment --tag v0.2.0
+node ./scripts/check-release.mjs --tag v0.2.0
 ```
 
 ## changelog-section.mjs
@@ -76,7 +78,7 @@ Errors: no version argument (prints usage); no `## [<version>]` section; an empt
 comment; a section over the size cap (120,000 characters, under GitHub's body limit).
 
 ```text
-node scripts/changelog-section.mjs v0.1.0 > notes.md
+node scripts/changelog-section.mjs v0.2.0 > notes.md
 ```
 
 ## audit-release.mjs
