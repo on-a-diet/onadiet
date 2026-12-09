@@ -16,7 +16,8 @@ frozen history up to 0.1.1; new entries go here.
   image whose placement cannot be measured is re-encoded at full size only. The receipt and `--json` gain a
   `readability` summary: the plan's minimum, the lowest image resolution after slimming, and how many placements
   were assumed. `@onadiet/core` adds `readabilityFloor`, `ImageLever.ppi`, `SlimConstraints.minPpi` and the
-  `ReadabilityReport` type.
+  `ReadabilityReport` type. Measuring placements is cancellable: `--timeout` and `AbortSignal` take effect during
+  it, not only between encodes.
 
 ### Changed
 

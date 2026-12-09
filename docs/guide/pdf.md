@@ -267,14 +267,17 @@ follows the graphics state (`q`, `Q`, `cm`), and, at every `Do` of an image, tak
 inches from the current transformation matrix (scaled by the page's `UserUnit`). The effective resolution is the
 image's pixel size over its drawn size; an image drawn several times counts at its lowest. Rotation does not
 change it. Inline images and bytes inside strings and comments are skipped, not mistaken for drawings. This is
-bounded work on untrusted input: 32 MiB of decoded content per stream (each stream is decoded once and reused
-by every page that shares it), form nesting depth 8, graphics-state nesting depth 4,096, and work budgets of 128 MiB
+bounded work on untrusted input: 32 MiB of decoded content per stream (decoded content is kept for reuse by the
+pages that share it, up to 128 MiB, and decoded again if it had to be dropped), form nesting depth 8, graphics-state nesting depth 4,096, and work budgets of 128 MiB
 scanned and 10,000 form invocations per page. One document-wide budget meters everything else too: 256 MiB scanned
-(an inflate attempt counts at least its compressed size, and the full 32 MiB when it fails), 100,000 form
+(an inflate attempt counts its compressed size plus the bytes it produces, every time it runs; a failed one
+counts 64 times its compressed size, at most 32 MiB), 100,000 form
 invocations, and 5,000,000 structural units (a page-tree node, a resource entry, a reachable-image iteration, an
 array entry). The `/XObject` name table and reachable-image set are built once per dictionary, however many
 pages share it. When the document budget is spent, measurement stops and every image is assumed (so, under a
-minimum, none is downscaled). Names are matched as plain strings against the resource dictionary's own keys, so
+minimum, none is downscaled). Measurement hands control back to the event loop regularly, so `--timeout` (or an
+`AbortSignal.timeout`) cancels it mid-way. A form chain nested past depth 8 makes every page that reaches it
+unreadable, so an image drawn only beyond that depth is assumed too. Names are matched as plain strings against the resource dictionary's own keys, so
 nothing from a content stream is interned into a shared name table.
 
 **The page tree is walked, not expanded.** onadiet follows the catalog's `/Pages` iteratively, visiting each node
@@ -313,8 +316,8 @@ with no pages gives no placement at all. An image with an unreadable page that m
 it also has measured drawings; the lowest figure counts. A drawn size too large to represent is recorded as
 0 ppi, and a page box too small to invert counts as absent.
 
-**Known limit.** Images drawn only inside annotation appearance streams, tiling patterns or Type3 glyph procedures
-are not walked. An image used only there gets the full-page assumption; one also drawn normally takes the size it
+**Known limit.** Images drawn only inside annotation appearance streams, tiling patterns, Type3 glyph procedures or
+soft-mask groups (an ExtGState `/SMask` `/G`) are not walked. An image used only there gets the full-page assumption; one also drawn normally takes the size it
 is drawn at normally, which can be higher than where it is drawn in those places.
 
 The receipt reports it: `readability: kept ≥ 150 ppi (lowest image 168 ppi)`. `--json` carries

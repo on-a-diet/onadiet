@@ -502,7 +502,9 @@
               rather than returning garbage. In a PDF, the lossy plans also never downscale a page
               image below a minimum resolution (<span class="mono">lowcarb</span> 200 ppi,
               <span class="mono">balanced</span> 150, <span class="mono">keto</span> 120), so small
-              print stays legible.
+              print stays legible. (Images drawn only inside annotation appearances, tiling
+              patterns, Type3 glyphs or soft-mask groups are not measured and are assumed to fill
+              their page.)
             </p>
           </div>
           <div class="menu">

@@ -309,7 +309,7 @@ cap of 32 and a cap of 10,000 pages; a shared subtree, a cycle, a cap or a malfo
 exhausting the document-wide work budget (which meters scanned bytes, inflate attempts, page-tree nodes, resource
 entries and reachable-image iterations). Resolution is compared and reported in whole ppi. The pixel size is read
 from the decoded image, never from its dictionary: an image whose dictionary disagrees with its pixels is left
-untouched on every plan. Scale 1 is always allowed, so an image already below the minimum is only re-encoded. A successful slim reports `outcome.readability` (`minPpi`, absent when no readability floor applied: the `crash` plan or a floorless request (`floor: 0`, `--force`); `lowestPpi`
+untouched on every plan. Scale 1 is always allowed, so an image already below the minimum is only re-encoded. Known limit: images drawn only inside annotation appearances, tiling patterns, Type3 glyphs or soft-mask groups are not walked, so one used only there is assumed to fill its page, and one also drawn normally takes the size it is drawn at normally. Measurement hands control back to the event loop regularly, so a `signal` (such as `AbortSignal.timeout`) cancels it mid-way. A successful slim reports `outcome.readability` (`minPpi`, absent when no readability floor applied: the `crash` plan or a floorless request (`floor: 0`, `--force`); `lowestPpi`
 among the re-encoded images, in whole ppi; and `assumedPlacements`). The full description is in the
 [PDF guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/pdf.md#the-readability-floor).
 
