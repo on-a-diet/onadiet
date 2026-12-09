@@ -8,6 +8,10 @@ frozen history up to 0.1.1; new entries go here.
 
 ## [Unreleased]
 
+### Added
+
+- **`@onadiet/pdf`:** scanned PDFs whose page images use an ICC-based RGB or gray colour space are now slimmed (CMYK is still left alone).
+
 ### Changed
 
 - Releases are now published from a pushed version tag, with npm provenance.
@@ -20,12 +24,14 @@ frozen history up to 0.1.1; new entries go here.
   `svgAdapter.slim` returns an `UNKNOWN_PLAN` failure instead of throwing, and both adapters return `INVALID_SIZE` for an
   invalid byte target (the image adapter also for an invalid floor), where the image adapter used to say
   `UNSUPPORTED_INPUT` and the SVG adapter `TARGET_INFEASIBLE`.
+- **`onadiet`:** folder runs (`diet <dir>`, `diet plan <dir>`, `--to-each`, `--to-total`) exit 2 when a file or a folder cannot be read, staged or written; the JSON report gains `totals.failed` and a per-file `failed` flag, and `ok` is false when any file failed.
 
 ### Fixed
 
 - **`@onadiet/pdf`, `onadiet`:** JPEG images whose filter is written as a one-element array, `/Filter [ /DCTDecode ]`,
   are now slimmed instead of skipped; images with real decode parameters are still left untouched. A kept-original
   receipt now says why.
+- **`@onadiet/pdf`:** images whose JPEG data carries its own colour profile are no longer colour-shifted when slimmed, and CMYK JPEG data mislabelled as gray or RGB is left untouched instead of being re-encoded.
 
 ## [0.1.1] — 2026-07-21
 
