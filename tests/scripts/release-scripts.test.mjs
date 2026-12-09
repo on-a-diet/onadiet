@@ -11,10 +11,70 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { compareSets } from '../../scripts/verify-published.mjs'
+import { REGISTRY_WAIT_MS, compareSets, resolveVersion } from '../../scripts/verify-published.mjs'
 import { extractSection, MAX_BODY } from '../../scripts/changelog-section.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+
+describe('verify-published — resolveVersion, the registry wait', () => {
+  // A fake registry and clock: nothing sleeps and nothing touches the network. Each response is an HTTP
+  // status or an Error to throw; the last one repeats.
+  function fakeRegistry(responses) {
+    const calls = []
+    let t = 0
+    return {
+      calls,
+      now: () => t,
+      sleep: async (ms) => {
+        t += ms
+      },
+      fetch: async (url) => {
+        calls.push({ url, at: t })
+        const r = responses.length > 1 ? responses.shift() : responses[0]
+        if (r instanceof Error) throw r
+        return { ok: r === 200, status: r, json: async () => ({ version: '1.0.0' }) }
+      },
+    }
+  }
+
+  test('waits for a version npm is still processing, then returns it', async () => {
+    const reg = fakeRegistry([404, 404, 404, 200])
+    const doc = await resolveVersion('pkg', '1.0.0', { ...reg, deadline: REGISTRY_WAIT_MS })
+    assert.deepEqual(doc, { version: '1.0.0' })
+    assert.equal(reg.calls.length, 4)
+  })
+
+  test('gives up at the deadline, never after it, and names the last failure', async () => {
+    const reg = fakeRegistry([404])
+    const doc = await resolveVersion('pkg', '1.0.0', { ...reg, deadline: 60_000, pollMs: 20_000 })
+    assert.match(doc.__error, /HTTP 404/)
+    assert.deepEqual(
+      reg.calls.map(({ at }) => at),
+      [0, 20_000, 40_000, 60_000],
+    )
+  })
+
+  test('retries a network error the way it retries a 404', async () => {
+    const reg = fakeRegistry([new Error('ECONNRESET'), 200])
+    const doc = await resolveVersion('pkg', '1.0.0', { ...reg, deadline: REGISTRY_WAIT_MS })
+    assert.deepEqual(doc, { version: '1.0.0' })
+  })
+
+  test('asks the registry for a scoped name with its slash encoded', async () => {
+    const reg = fakeRegistry([200])
+    await resolveVersion('@scope/name', '1.0.0', { ...reg, deadline: REGISTRY_WAIT_MS })
+    assert.equal(reg.calls[0].url, 'https://registry.npmjs.org/@scope%2fname/1.0.0')
+  })
+
+  test('waits long enough for npm to finish processing a new version', () => {
+    // npm says a new version "may take a few minutes to become available"; one took about six. A wait of
+    // about a minute and a half failed a real release's notes job.
+    assert.ok(
+      REGISTRY_WAIT_MS >= 10 * 60_000,
+      `the registry wait is ${REGISTRY_WAIT_MS / 60_000} minutes`,
+    )
+  })
+})
 
 describe('verify-published — compareSets', () => {
   const pkgs = (...names) => names.map((n) => ({ name: n, version: '1.0.0' }))

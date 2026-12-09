@@ -19,6 +19,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
+import { REGISTRY_WAIT_MS } from '../../scripts/verify-published.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const RAW = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8')
@@ -121,6 +122,16 @@ describe('release workflow — shape', () => {
       assert.ok(typeof j['timeout-minutes'] === 'number', `${name} has no timeout-minutes`)
     }
     assert.equal(job('publish')['timeout-minutes'], 360, 'publish waits on the reviewer')
+  })
+
+  test('the release-notes job outlasts the registry wait', () => {
+    // verify-published waits up to REGISTRY_WAIT_MS for npm to serve every package; a job that times out
+    // first fails a release that was about to verify.
+    const minutes = job('github-release')['timeout-minutes']
+    assert.ok(
+      minutes * 60_000 >= REGISTRY_WAIT_MS + 5 * 60_000,
+      `github-release times out after ${minutes} minutes, too close to the ${REGISTRY_WAIT_MS / 60_000}-minute registry wait`,
+    )
   })
 
   test('a release is never cancelled in flight, and each ref has its own slot', () => {

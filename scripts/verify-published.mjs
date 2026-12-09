@@ -15,8 +15,10 @@
  * only reads the public registry.
  *
  * It reads registry.npmjs.org directly rather than `npm view`, which reads a replica that lags for minutes
- * after a publish and would report a successful release as missing. The registry is still a CDN, so a
- * bounded retry absorbs propagation before the check is allowed to fail.
+ * after a publish and would report a successful release as missing. Even there a new version can take
+ * minutes: npm says it "may take a few minutes to become available", and one took about six. So every
+ * package shares one deadline, `REGISTRY_WAIT_MS` from the start of the run, before the check may fail; the
+ * job that runs this must time out later than that.
  *
  * It checks the version's metadata, not its tarball: right after `latest` moves, the `.tgz` URL can still 404
  * for minutes. An install test that runs after this must poll the tarball URL first.
@@ -80,26 +82,45 @@ if (isMain) {
   }
 }
 
-/** Poll the registry for one exact version; the registry is a CDN, so allow it a moment to propagate. */
-async function resolve(name, version, { attempts = 8, delayMs = 12_000 } = {}) {
-  const url = `https://registry.npmjs.org/${name.replace('/', '%2f')}/${version}`
-  let last = 'no attempt made'
-  for (let i = 1; i <= attempts; i++) {
+/** How long, in all, the registry gets to serve every published version before the check fails. */
+export const REGISTRY_WAIT_MS = 12 * 60_000
+const POLL_MS = 20_000
+
+/**
+ * Poll the registry for one exact version until it resolves or `deadline` (a `now()` time) passes. Returns the
+ * version's document, or `{ __error }` naming the last failure. A 404 is almost always a version npm is still
+ * processing, and a 5xx or a network error is worth retrying too. `fetch`, `sleep` and `now` are injectable so
+ * a test can run the wait on a fake clock.
+ */
+export async function resolveVersion(
+  name,
+  version,
+  {
+    deadline,
+    pollMs = POLL_MS,
+    fetch: get = globalThis.fetch,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    now = Date.now,
+  },
+) {
+  const url = `https://registry.npmjs.org/${name.replaceAll('/', '%2f')}/${version}`
+  let last
+  for (;;) {
     try {
-      const res = await fetch(url, { headers: { accept: 'application/json' } })
+      const res = await get(url, { headers: { accept: 'application/json' } })
       if (res.ok) return await res.json()
       last = `HTTP ${res.status}`
-      // A 404 early on is almost certainly propagation; a 5xx is worth retrying too.
     } catch (err) {
       last = err.message
     }
-    if (i < attempts) await new Promise((r) => setTimeout(r, delayMs))
+    if (now() + pollMs > deadline) return { __error: last }
+    await sleep(pollMs)
   }
-  return { __error: last }
 }
 
+const deadline = Date.now() + REGISTRY_WAIT_MS
 for (const { name, version } of isMain ? published : []) {
-  const doc = await resolve(name, version)
+  const doc = await resolveVersion(name, version, { deadline })
   if (doc.__error) {
     console.error(
       `verify-published: ${name}@${version} is NOT resolvable on the registry (${doc.__error})`,
