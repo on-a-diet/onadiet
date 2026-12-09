@@ -162,7 +162,17 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
       methods.add(describe(chosen.params))
       applied += 1
     }
-    if (applied === 0) return keptOriginal(input.length, spec.plan, 'nothing to slim')
+    if (applied === 0) {
+      // Say which case it was: no image the adapter can round-trip safely, or images it tried and couldn't
+      // beat without dropping below the plan's quality floor.
+      return keptOriginal(
+        input.length,
+        spec.plan,
+        pdfLevers.length === 0
+          ? 'no images it can safely re-encode'
+          : "couldn't beat the existing images within the plan's quality floor",
+      )
+    }
 
     // updateFieldAppearances:false so an (unsigned) form's field appearances aren't regenerated/altered.
     const output = await doc.save({ updateFieldAppearances: false })

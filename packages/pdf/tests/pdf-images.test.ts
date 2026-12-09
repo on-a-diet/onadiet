@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName } from 'pdf-lib'
 import { findImages, hasSignature, imageByteTotal } from '../src/pdf-images'
 import {
   bigJpeg,
+  makePdfWithArrayFilterImage,
+  makePdfWithEditedImage,
   makePdfWithImage,
   makePdfWithSMaskedImage,
   makeSignedPdf,
@@ -35,6 +37,28 @@ describe('pdf image enumeration', () => {
 
     const masked = await PDFDocument.load(await makePdfWithSMaskedImage(await photoJpeg(300, 300)))
     expect(findImages(masked)[0]?.slimmable).toBe(false)
+  })
+
+  it('accepts the one-element array form of a single JPEG filter, [ /DCTDecode ]', async () => {
+    const doc = await PDFDocument.load(await makePdfWithArrayFilterImage(await photoJpeg(300, 300)))
+    expect(findImages(doc)[0]?.slimmable).toBe(true)
+  })
+
+  it('rejects a filter chain, even one that ends in /DCTDecode', async () => {
+    const chained = await makePdfWithEditedImage(await photoJpeg(300, 300), (dict, doc) => {
+      dict.set(
+        PDFName.of('Filter'),
+        doc.context.obj([PDFName.of('FlateDecode'), PDFName.of('DCTDecode')]),
+      )
+    })
+    expect(findImages(await PDFDocument.load(chained))[0]?.slimmable).toBe(false)
+  })
+
+  it('rejects a JPEG with real decode parameters (a viewer would decode it differently)', async () => {
+    const withParms = await makePdfWithEditedImage(await photoJpeg(300, 300), (dict, doc) => {
+      dict.set(PDFName.of('DecodeParms'), doc.context.obj({ ColorTransform: 0 }))
+    })
+    expect(findImages(await PDFDocument.load(withParms))[0]?.slimmable).toBe(false)
   })
 })
 
