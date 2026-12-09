@@ -252,6 +252,16 @@ async function floorMin(
 }
 
 describe('slim — honest outcomes', () => {
+  it('reports an out-of-range floor as INVALID_SIZE, not as a format that cannot encode', async () => {
+    const result = await imageAdapter.slim(await gradientPng(64, 64), {
+      plan: 'balanced',
+      floor: 1.5,
+    })
+    expect(result.outcome.ok).toBe(false)
+    if (!result.outcome.ok) expect(result.outcome.reason).toBe('INVALID_SIZE')
+    expect(result.output).toBeNull()
+  })
+
   it('reports a FLOOR-HIT (names the quality floor) when the floor, not the ladder, blocks the target', async () => {
     // Self-calibrate a target inside webp's floor-binding band: above the floorless min, below the floored
     // min. There the floor is the binding constraint ⇒ the honest `infeasible-floor-hit` branch.
@@ -298,7 +308,7 @@ describe('slim — honest outcomes', () => {
     if (result.outcome.ok) expect(result.outcome.keptOriginal).toBe(true)
   })
 
-  it('cleanse is an honest lossless no-op in v0.2', async () => {
+  it('cleanse is an honest lossless no-op', async () => {
     const png = await gradientPng(200, 200)
     const planOnly = await imageAdapter.slim(png, { plan: 'cleanse' })
     expect(planOnly.outcome.ok).toBe(true)
@@ -308,6 +318,8 @@ describe('slim — honest outcomes', () => {
     const targeted = await imageAdapter.slim(png, { plan: 'cleanse', targetBytes: 100 })
     expect(targeted.outcome.ok).toBe(false)
     if (!targeted.outcome.ok) expect(targeted.outcome.reason).toBe('TARGET_INFEASIBLE')
+    // Receipts name no release: a milestone label reads as a version the user doesn't have.
+    expect(JSON.stringify([planOnly.outcome, targeted.outcome])).not.toMatch(/\bv\d+\.\d/)
   })
 
   it('rejects unsupported input', async () => {

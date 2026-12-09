@@ -158,7 +158,7 @@ on a single file is a usage error that points at `--to`. `check` uses `--max*` (
 
 `diet ./folder --to-total 25mb` treats the folder as **one subject with one quality dial**: find the
 **highest quality level that makes the whole folder fit** under the budget, then apply it uniformly. The
-quality dial is the **plan** (`cleanse → balanced → lowcarb → keto → crash`), which every adapter already
+quality dial is the **plan** (`cleanse → lowcarb → balanced → keto → crash`), which every adapter already
 maps to its own aggressiveness while holding each file's floor. The engine slims the whole tree at each plan
 gentlest→aggressive (measuring the total without writing) and applies the **gentlest plan whose whole-folder
 total fits** — the highest quality that fits. Already-small/optimized files come back `kept` at gentle plans,

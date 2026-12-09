@@ -7,7 +7,7 @@
 - [Status](#status)
 - [Decisions locked](#decisions-locked)
 - [Names, handles & reservations](#names-handles--reservations)
-- [Phase 0 — scaffold](#phase-0--scaffold)
+- [Scaffold](#scaffold)
 - [v0.1 — the PDF wedge](#v01--the-pdf-wedge)
 - [v0.2 — images & SVG (table-stakes)](#v02--images--svg-table-stakes)
 - [v0.3 — folders & budgets](#v03--folders--budgets)
@@ -19,10 +19,10 @@
 
 ## Status
 
-**Phase 0 complete** — monorepo scaffolded, full gate green (`install → lint → format:check → typecheck →
+**Scaffold complete** — monorepo scaffolded, full gate green (`install → lint → format:check → typecheck →
 test → build → smoke`). Planning + branding done; product / vision / CLI / usage / messaging specced
-([03-CLI](./guide/cli.md), [98-USAGE](./guide/getting-started.md)); franchise catalogued; original research
-preserved. Repo `on-a-diet/onadiet`.
+(see the [CLI guide](./guide/cli.md) and [getting started](./guide/getting-started.md)); franchise
+catalogued; original research preserved. Repo `on-a-diet/onadiet`.
 
 **v0.1 — the PDF wedge, DONE** (see the [PDF guide](./guide/pdf.md)). Steps 1 (pure `@onadiet/core`
 seams + dual-constraint SizeSearch) and 2 (`@onadiet/pdf`: capability probe + `detect`/`weigh` + sharp
@@ -32,28 +32,28 @@ image XObjects in place, with signed/encrypted refuse + never-bigger guards) bui
 — `diet report.pdf --to 5mb` works end-to-end. Step 5 (golden corpus + integration tests + plan-floor
 validation against measured results) built — a real 9 MB / 224-image deck drives the full pipeline in the
 dedicated `test:integration` job; the plan floors were confirmed to bind monotonically and stand as-is. The
-step-6 adversarial-review gate ran (4 lenses; findings fixed in-phase) and the measured benchmark table is
+closing adversarial review ran (4 lenses; findings fixed in-phase) and the measured benchmark table is
 published in the README. **v0.1 is done** — the PDF-to-a-target wedge works end-to-end,
-safely, with honest receipts. Per decision #9 the npm publish waited for the distribution milestone;
+safely, with honest receipts. By design, the npm publish waited for the distribution milestone;
 versions stayed `0.0.0` until the coordinated `0.1.0` first release (now shipped — see [Status](#status)).
 
-**v0.2 — standalone images & SVG, DONE.** Shipped across four PRs: the raster path
-`@onadiet/image` (JPEG/PNG/WebP/AVIF, the format-switch lever, content heuristic, SSIM floors) (#18); the
-shared conformance testkit `@onadiet/testkit` + ssim→core (#19); the image golden corpus + measured floor
-re-tune — the v0.1 floors held and stand (#21); and the SVG vector sub-phase `@onadiet/svg` (svgo, float
-precision as the quality knob, lossless `cleanse`) (#22). The CLI routes PDF, images, and SVG; `diet checkup`
+**v0.2 — standalone images & SVG, DONE.** Shipped in four parts: the raster path
+`@onadiet/image` (JPEG/PNG/WebP/AVIF, the format-switch lever, content heuristic, SSIM floors); the
+shared conformance testkit `@onadiet/testkit` + ssim→core; the image golden corpus + measured floor
+re-tune — the v0.1 floors held and stand; and the SVG vector path `@onadiet/svg` (svgo, float
+precision as the quality knob, lossless `cleanse`). The CLI routes PDF, images, and SVG; `diet checkup`
 lists all three engines. Golden corpora (image + SVG) drive measured before/after in a dedicated
-`test:integration` job; per-sub-phase adversarial review with findings fixed in-phase (incl. a caught
+`test:integration` job; an adversarial review after each part, with findings fixed in-phase (incl. a caught
 silent-corruption bug on non-UTF-8 SVG and a lenient-SSIM measurement corrected to the honest up-direction).
 Full gate green across five packages; smoke covers all five under import + require.
 
 **v0.3 — folders & budgets, DONE.** `diet ./folder` slims a directory into a
 structure-preserved mirrored tree, copying unknowns through and refusing signed PDFs untouched. Shipped
-across five PRs: the folder engine (#24), the performance pillar doc (#25), per-file budgets — `--to-each`,
-folder `weigh` / `check --max` / `--max-total` (#26), parallel per-file fan-out — `--concurrency` / `--jobs`,
-≈3.6× on a 60-file tree, byte-identical at any concurrency (#27), and the folder golden-corpus integration
-suite (#28). One target-flag family (`--to` / `--to-each` / `--to-total`; `check --max` / `--max-total`);
-full output-safety guard set; each sub-phase behind its own adversarial-review gate.
+in five parts: the folder engine, the performance design, per-file budgets — `--to-each`,
+folder `weigh` / `check --max` / `--max-total`, parallel per-file fan-out — `--concurrency` / `--jobs`,
+≈3.6× on a 60-file tree, byte-identical at any concurrency, and the folder golden-corpus integration
+suite. One target-flag family (`--to` / `--to-each` / `--to-total`; `check --max` / `--max-total`);
+full output-safety guard set; each part behind its own adversarial-review gate.
 
 **v0.3.1 — `--to-total` (the whole-folder budget), shipped.** The uniform-quality budget realized as a
 **plan-sweep**: dry-run the 5 plans gentlest→aggressive and apply the gentlest whose whole-folder total fits,
@@ -116,9 +116,10 @@ Public-name + handle reservations.
 
 Binary: `diet` (alias `onadiet`). Wordmark: "on a diet". Every identifier: `onadiet`.
 
-## Phase 0 — scaffold
+## Scaffold
 
-Bring the repo to the engineering baseline (mirror `../cloud-roaring` + `../babystack`). Exit criteria: a
+Bring the repo to the engineering baseline (mirroring the author's
+[cloudbitmaps](https://github.com/cloudbitmaps/cloudbitmaps) and [babystack](https://github.com/babystack/babystack)). Exit criteria: a
 fresh clone passes `install → lint → format:check → typecheck → test → build` with no manual setup, green in CI.
 
 **Done ✓ — a fresh clone passes the full gate.**
@@ -133,14 +134,14 @@ fresh clone passes `install → lint → format:check → typecheck → test →
       Commands wired in [CLAUDE.md](../CLAUDE.md).
 - [x] _Hardening:_ CI actions **pinned to commit SHAs** (Dependabot github-actions + 30-day cooldown keeps them current).
 - [ ] _Deferred hardening:_ add a `@/` path alias if import depth grows; optional TS-7 forward-compat
-      `--noEmit` gate (dual-compiler, as in babystack). Golden-corpus harness → v0.1.
+      `--noEmit` gate (a second, newer compiler run alongside the stable one). Golden-corpus harness → v0.1.
 
 ## v0.1 — the PDF wedge
 
 The one killer command, done well. Exit criteria: `diet report.pdf --to 5mb` hits the target, holds the
 quality floor, never corrupts a signed/form PDF, keeps the original, and prints an honest receipt — proven
-on the golden corpus. **Full guide: [PDF](./guide/pdf.md)** (pipeline, seams, safety, size-search,
-plan semantics, corpus, build order).
+on the golden corpus. **Full guide: [PDF](./guide/pdf.md)** (pipeline, safety rules, the size search,
+the quality floor, plans, architecture and seams).
 
 - [x] `@onadiet/core`: detect · weigh · plan · slim · verify · report; the `FormatAdapter` /
       `QualityMetric` / `SizeSearch` seams + conformance suites.
@@ -160,43 +161,43 @@ plan semantics, corpus, build order).
 
 ## v0.2 — images & SVG (table-stakes)
 
-**Design spec: [06-IMAGES](./guide/images.md)** (scope, permissive codec stack, the format-switch lever,
-photo/flat heuristic, plan semantics, CLI, corpus, build order). The codec stack (JPEG/PNG/WebP/**AVIF**) is
+**Guide: [images](./guide/images.md)** (supported formats, the format-switch lever, photo/flat detection,
+plans and the quality floor, CLI examples, measured results, SVG). The codec stack (JPEG/PNG/WebP/**AVIF**) is
 verified available + permissive in the pinned sharp; the SizeSearch kernel + SSIM metric are reused verbatim.
 
 - [x] `@onadiet/image` (sharp/libvips: JPEG/PNG/WebP/AVIF); content heuristic (photo vs flat) —
       cheap, no ML; **format-switch** lever (WebP/AVIF valid for standalone images). Makes "one tool for your
-      files" literally true. _(Raster path merged in #18.)_
+      files" literally true.
 - [x] **Shared conformance testkit** — `@onadiet/testkit` (private, source-only) exports the
       `FormatAdapter` / `ImageCodec` / `QualityMetric` conformance suites so `@onadiet/image` proves the same
       contract as `@onadiet/pdf`; SSIM test moved into `@onadiet/core` (self-contained, keeping core a
-      dependency leaf); `@onadiet/pdf` re-exports `ssimMetric`. _(Step A — #19.)_
-- [x] **Image golden corpus + measured floor re-tune** (build step B — #21) — a license-clean corpus (NASA public-domain "Blue Marble" photo + the author's own graphic + RGBA card) drives the real `slim` pipeline in a dedicated `test:integration` job with measured before/after + up-direction SSIM. The v0.1 floors (0.96 / 0.90 / 0.80) were **re-measured on standalone images and left unchanged** — each plan holds its floor and binds sensibly on the photo (`lowcarb` 0.982 ≥ 0.96, `balanced` 0.944, `keto` 0.814), bytes _and_ quality monotonic across plans. (Confirms the floors are enforced + behave sensibly; not a claim they're provably optimal.) Benchmark in the README + docs/06-IMAGES.
-- [x] **SVG** (`@onadiet/svg`, `svgo`) — the vector sub-phase (step C — #22). A separate pipeline (no raster,
+      dependency leaf); `@onadiet/pdf` re-exports `ssimMetric`.
+- [x] **Image golden corpus + measured floor re-tune** — a license-clean corpus (NASA public-domain "Blue Marble" photo + the author's own graphic + RGBA card) drives the real `slim` pipeline in a dedicated `test:integration` job with measured before/after + up-direction SSIM. The v0.1 floors (0.96 / 0.90 / 0.80) were **re-measured on standalone images and left unchanged** — each plan holds its floor and binds sensibly on the photo (`lowcarb` 0.982 ≥ 0.96, `balanced` 0.944, `keto` 0.814), bytes _and_ quality monotonic across plans. (Confirms the floors are enforced + behave sensibly; not a claim they're provably optimal.) Benchmark in the README + the [images guide](./guide/images.md#measured-results).
+- [x] **SVG** (`@onadiet/svg`, `svgo`) — the vector path. A separate pipeline (no raster,
       no SSIM, no downscale): plans map to svgo aggressiveness with float precision as the quality knob;
       `cleanse` is genuinely lossless (real cruft removal, unlike the raster no-op). CLI routes `.svg`
       alongside PDF/image. Measured on a golden corpus: `cleanse` 58% → `crash` 78%, monotonic, always valid
-      SVG. See [docs/06-IMAGES § SVG](./guide/images.md#svg--the-vector-sub-phase-step-c).
+      SVG. See [the images guide § SVG](./guide/images.md#svg-vector).
 
 ## v0.3 — folders & budgets
 
-**Design spec: [07-FOLDERS](./guide/folders.md)** (scope, pipeline, purity boundary, the flag family, the
-uniform-quality `--to-total` design, safety, manifest, corpus, build order). `diet ./folder` fans out over
+**Guide: [folders](./guide/folders.md)** (what folder mode does, the pipeline, the target flag family, the
+uniform-quality `--to-total` budget, safety rules, the manifest). `diet ./folder` fans out over
 the shipped per-file adapters (pdf/image/svg) into a structure-preserved output tree. Decisions locked:
 `--to-total` realizes the **uniform-quality** budget as a **plan-sweep** (apply the gentlest plan whose
 whole-folder total fits; a finer per-file `searchSize` allocation is a later refinement); **staged** so
 folders landed before the harder whole-folder budget; canonical target family **`--to` / `--to-each` /
 `--to-total`** (+ `check --max` / `--max-total`), superseding all earlier doc spellings.
 
-- [x] **v0.3.0 sub-phase 1 — the folder engine.** Recursive walk (no symlink/special-file follow, bounded
+- [x] **v0.3.0 — the folder engine.** Recursive walk (no symlink/special-file follow, bounded
       depth + total-entry count), structure-preserved output tree, copy-through of unknowns, `--plan` /
       `--include` / `--exclude` / `--copy-unknown`, `diet plan <dir>` dry-run, per-file manifest + `--json`.
       Zip-Slip / traversal guards on every write; symlink-proof + `sameFile` output-root guard; output-name
       collision skip; per-file degradation (one bad file/dir never aborts the run). `--to-each` /
-      `--to-total` / `--max-total` and folder `weigh` / `check` rejected with a "later v0.3 step" message.
+      `--to-total` / `--max-total` and folder `weigh` / `check` rejected with a "later in v0.3" message.
       Pure core helpers (glob/safe-path/output-path/manifest) unit-tested; CLI walk + E2E tested.
-- [x] **v0.3.0 sub-phase 2 — per-file budgets + `weigh`/`check`.** `--to-each` caps every recognized file (reuses the adapter's dual-constraint search; an infeasible file is copied through + flagged, `--to-each` on a single file is a usage error). `diet weigh ./dir` = a read-only size overview (by-kind breakdown + heaviest + total; extension-labelled, stat-only, no reads). `diet check ./dir --max` (per file) / `--max-total` (whole tree) = CI gates, exit 1 on any breach. Pure `weighFolder`/`checkFolder`/`classifyByExtension` in core; a `size` port added; the walk shared via `listFiles`.
-- [x] **v0.3.0 sub-phase 3 — folder golden corpus.** `packages/cli/tests/integration/folder-corpus.integration.test.ts` builds a mixed tree of REAL files (jpeg/png/svg/pdf + a signed pdf + unknowns + nested/empty dirs) on a real temp filesystem and drives `diet ./dir` end-to-end through the actual CLI + adapters — measured folder totals, structure preserved, unknowns copied byte-for-byte, signed pdf refused + copied intact, originals never mutated, `weigh`/`check` read-only with honest exit codes, and a byte-identical output tree at `--concurrency 1` vs `4`. New CLI `test:integration` task wired into turbo + the CI job.
+- [x] **v0.3.0 — per-file budgets + `weigh`/`check`.** `--to-each` caps every recognized file (reuses the adapter's dual-constraint search; an infeasible file is copied through + flagged, `--to-each` on a single file is a usage error). `diet weigh ./dir` = a read-only size overview (by-kind breakdown + heaviest + total; extension-labelled, stat-only, no reads). `diet check ./dir --max` (per file) / `--max-total` (whole tree) = CI gates, exit 1 on any breach. Pure `weighFolder`/`checkFolder`/`classifyByExtension` in core; a `size` port added; the walk shared via `listFiles`.
+- [x] **v0.3.0 — folder golden corpus.** `packages/cli/tests/integration/folder-corpus.integration.test.ts` builds a mixed tree of REAL files (jpeg/png/svg/pdf + a signed pdf + unknowns + nested/empty dirs) on a real temp filesystem and drives `diet ./dir` end-to-end through the actual CLI + adapters — measured folder totals, structure preserved, unknowns copied byte-for-byte, signed pdf refused + copied intact, originals never mutated, `weigh`/`check` read-only with honest exit codes, and a byte-identical output tree at `--concurrency 1` vs `4`. New CLI `test:integration` task wired into turbo + the CI job.
 - [x] **v0.3.1 — `--to-total`** (shipped). The uniform-quality whole-folder budget, realized as a
       **plan-sweep**: dry-run each of the 5 plans over the tree and apply the gentlest whose whole-folder
       total fits the budget, uniformly; honest refuse (exit 1, smallest achievable) if even `crash` overflows.
@@ -216,7 +217,7 @@ folders landed before the harder whole-folder budget; canonical target family **
 > Two workstreams: **distribution** (npm publish) and **going public** (open-sourcing: repo model, doc
 > split, leak-scan gate).
 
-**Release-prep (P6) — done (prepare, not publish).** Metadata is release-ready: **keywords** on the four
+**Release-prep — done (prepare, not publish).** Metadata is release-ready: **keywords** on the four
 scoped packages (`core`/`pdf`/`image`/`svg`, tailored per package), **READMEs** added for `@onadiet/image` +
 `@onadiet/svg` (the two that lacked one; `npm pack --dry-run` confirms README + LICENSE ship). Fixed a real
 release-blocker found here: the changeset config listed the **private** root `onadiet-monorepo` in `ignore`,
@@ -229,7 +230,7 @@ version machinery now runs. `changeset status` confirms the accumulated v0.4 cha
       coordinated first release, not the `0.1.0`/`0.0.1` skew the raw changesets would produce. Implemented by a
       "first release" changeset bumping the adapters minor before `changeset version`.
 - [x] **Release-readiness (standards) pass:** per-package `engines`/`bugs`/`sideEffects`, tsup target →
-      node22, CI actions SHA-pinned, README CI badge + build-from-source (#40); the mandated **API reference**
+      node22, CI actions SHA-pinned, README CI badge + build-from-source; the mandated **API reference**
       at [docs/guide/api-reference.md](guide/api-reference.md); `testkit` + `examples` READMEs added.
 - [x] **npm publish — done.** All five packages first published at `0.1.0`, now `0.1.1` (unscoped `onadiet` CLI, bin `diet`;
       scoped `@onadiet/{core,pdf,image,svg}`) as one coordinated first release — run manually with
@@ -251,7 +252,7 @@ version machinery now runs. `changeset status` confirms the accumulated v0.4 cha
 
 Performance is a **product pillar** — onadiet is both a local CLI and an embeddable engine meant to run in
 **hot paths** (a server slimming an upload, an API compressing a generated PDF, a build crunching an asset
-dir). Design of record: **[08-PERFORMANCE](./guide/performance.md)** (two workloads, fan-out design,
+dir). Design of record: **[the performance guide](./guide/performance.md)** (two workloads, fan-out design,
 concurrency-safety, embedded ergonomics, benchmark-as-a-gate). Measured baseline (v0.3 folder engine): the
 orchestration layer is ~free; ~all cost is the per-file SSIM search (≈0.44 s / 700×500 JPEG), and folder mode
 runs **sequentially** today — so parallelism is the top bulk lever.
@@ -261,12 +262,12 @@ runs **sequentially** today — so parallelism is the top bulk lever.
       phases — parallel decide, then a serial sorted commit — so output-name collisions resolve to the
       sorted-first input and the tree is **byte-identical at any concurrency**. Measured ≈3.6× on a 60-file
       tree. Highest-leverage throughput win — **shipped**.
-- [x] **v0.4 — bounded memory & fail-fast** (P1, shipped): a per-file size cap (`--max-input` /
+- [x] **v0.4 — bounded memory & fail-fast** (shipped): a per-file size cap (`--max-input` /
       `FolderOptions.maxInputBytes`) that skips-with-reason (folder) / fails fast (single file) by **stat,
       before the file is read**; slimmed folder outputs **streamed to temp files on disk** (rename the
       sorted-first winner at commit) so peak memory stays ~`concurrency` regardless of tree size; the
       compiled-glob memo bounded (FIFO cap). Closes the deferred unbounded-read finding.
-- [x] **v0.4 — `test:perf` harness** (P4, shipped): per-package `tests/**/*.perf.test.ts` +
+- [x] **v0.4 — `test:perf` harness** (shipped): per-package `tests/**/*.perf.test.ts` +
       `vitest.perf.config.ts` + `test:perf` scripts + a (cache-off) `turbo.json` task, measuring wall time +
       peak RSS on the real photo / a temp folder tree vs a committed `baseline.json`. **Local/manual — NOT a
       CI job** (absolute numbers are machine-dependent; a per-PR gate would flake + burn Actions minutes); it
@@ -280,17 +281,17 @@ runs **sequentially** today — so parallelism is the top bulk lever.
       (`keto` 9.0 s → 5.8 s, `auto` 13.3 s → 8.5 s), **byte-identical** output (golden corpus pins the winners).
       Keep-format plans (`balanced`/`lowcarb`) search one format → unchanged. Tradeoff: peak memory scales with
       concurrent format count (multi-format plans only), so a **folder run searches formats serially per file**
-      (`SlimRequest.serialFormats`, set by the folder runner) — the file pool already fills the cores, so P1's
-      `~concurrency` memory bound is preserved exactly; the concurrent win is for the standalone/server slim.
-- [x] **v0.4 — cancellation** (P2, shipped): `SlimRequest.signal` (an `AbortSignal`) is checked between the
+      (`SlimRequest.serialFormats`, set by the folder runner) — the file pool already fills the cores, so the bounded-memory
+      work's `~concurrency` memory bound is preserved exactly; the concurrent win is for the standalone/server slim.
+- [x] **v0.4 — cancellation** (shipped): `SlimRequest.signal` (an `AbortSignal`) is checked between the
       per-image encode+SSIM evaluations and in the PDF apply loop, so a slow/oversized slim is abandoned
       mid-flight with an honest `ABORTED` outcome and no partial write; folder mode stops starting new files
       once aborted. CLI `--timeout <ms>` (via `AbortSignal.timeout`); `ABORTED` exits 2.
-- [x] **v0.4 — fixed-quality fast path** (P3, shipped): opt-in `--fast` / `fast: true` — encode once at the
+- [x] **v0.4 — fixed-quality fast path** (shipped): opt-in `--fast` / `fast: true` — encode once at the
       plan's nominal quality + verify the floor, skipping the ladder search (the biggest per-call latency win).
       Mutually exclusive with a byte target; the default no-target slim keeps the full search (that's the
       savings). Amends the doc's original "no-target = fast" framing.
-- [x] **v0.4 — embedded ergonomics** (P5, shipped): the **worker-offload pattern** so a server runs a slim
+- [x] **v0.4 — embedded ergonomics** (shipped): the **worker-offload pattern** so a server runs a slim
       off its event loop without the SSIM search blocking it — [`examples/worker-offload`](../examples/worker-offload)
       is a runnable stateless worker + a minimal self-healing pool (smoke-verified: 3 concurrent slims through a
       2-worker pool). Plus the **concurrency-safety statement** in the `@onadiet/core` + root READMEs (the
@@ -348,7 +349,7 @@ pick from _after_ files wins.
 
 _(Adversarial-review findings deferred out of a phase land here: severity · location · why · target phase.)_
 
-**Phase 0 review (3 parallel lenses).** Fixed in-phase: the pure-core dependency-cruiser rule was dead
+**Scaffold review (3 parallel lenses).** Fixed in-phase: the pure-core dependency-cruiser rule was dead
 (workspace imports resolved into the excluded `dist/`) → now resolves to `packages/*/src` via a resolver
 tsconfig + inverted rule; CLI `@onadiet/core` → devDependencies (it's bundled); per-package `LICENSE`;
 `eslint --max-warnings 0`; `prepack` build guards; `savedPercent` validates `outputBytes`; `formatBytes`
@@ -356,23 +357,23 @@ promotes on round-up; CLI not-implemented → exit 2 (not 1); smoke `await` fix;
 (no stdout truncation); Dependabot `cooldown`; README/CLAUDE "no code yet" → "scaffold". **Deferred:**
 
 - ~~_minor_ · CI actions on floating tags → pin to commit SHAs~~ **DONE** — pinned (Dependabot actions + 30-day cooldown keeps them current).
-- _minor_ · no TS-7 forward-compat `--noEmit` gate (`typescript-next` dual-compiler, as in babystack/cloud-roaring); code is checked on stable TS 6. → v0.1.
+- _minor_ · no TS-7 forward-compat `--noEmit` gate (`typescript-next` run alongside the stable compiler); code is checked on stable TS 6. → v0.1.
 - _minor_ · publish provenance (OIDC + `--provenance`) is wired but unexercised: `0.1.0` and `0.1.1` were published by hand without it. → the first tagged release.
 - ~~_minor_ · `minimumReleaseAge` is a no-op on pnpm 9.x~~ **DONE** — the repo is on pnpm 12, which enforces a 7-day `minimumReleaseAge` in `pnpm-workspace.yaml`, frozen installs included.
 - _nit_ · pure-core ESLint `process` selector misses destructuring/`globalThis`; add a `@/` path alias if import depth grows; golden-corpus harness → v0.1.
 
-**v0.1 step-1 review (core seams + SizeSearch, 3 parallel lenses).** Fixed in-phase: infeasibility now
+**v0.1 review: core seams + SizeSearch (3 parallel lenses).** Fixed in-phase: infeasibility now
 distinguishes **`infeasible-floor-hit`** (floor is the binding constraint) from **`infeasible`** (hard —
 incompressible / fixed bytes exceed target) so the report never blames the floor falsely; added the locked
 `ENCRYPTED_PDF` error code; refreshed the stale core-barrel docstring; fixed a stray "WebP" in the spec's
 `crash` row; closed test-coverage gaps (determinism + tie-break, the recode tier + its disable, empty image
 set, multi-image plan-only, exact-boundary targets, `.code` assertions on validation). **Deferred:**
 
-- _minor_ · SizeSearch ranks by raw byte saving ("attack the fattest first"), not bytes-saved-÷-quality-lost. Documented in the [PDF guide](./guide/pdf.md#sizesearch--the-dual-constraint-loop); revisit as a quality-weighted refinement once the real metric lands. → v0.1 step 2+ (needs measured quality).
-- _minor_ · `ImageCodec` / `QualityMetric` seams are declared but have **no conformance suite** yet (nothing implements them in core). The suite ships with the `@onadiet/pdf` implementations. → v0.1 step 2.
-- _nit_ · `EncodeParams` exposes `quality`/`scale`/`recodeToJpeg` only; chroma subsampling is adapter-derived from quality (mozjpeg), not a separate search lever. Revisit only if measurement shows it should be independent. → v0.1 step 2.
+- _minor_ · SizeSearch ranks by raw byte saving ("attack the fattest first"), not bytes-saved-÷-quality-lost. Documented in the [PDF guide](./guide/pdf.md#the-size-search); revisit as a quality-weighted refinement once the real metric lands. → with the PDF adapter (needs measured quality).
+- _minor_ · `ImageCodec` / `QualityMetric` seams are declared but have **no conformance suite** yet (nothing implements them in core). The suite ships with the `@onadiet/pdf` implementations. → with the PDF adapter.
+- _nit_ · `EncodeParams` exposes `quality`/`scale`/`recodeToJpeg` only; chroma subsampling is adapter-derived from quality (mozjpeg), not a separate search lever. Revisit only if measurement shows it should be independent. → with the PDF adapter.
 
-**v0.1 step-2 review (@onadiet/pdf: probe + detect/weigh + ImageCodec + SSIM, 3 parallel lenses).** The
+**v0.1 review: `@onadiet/pdf` probe + detect/weigh + ImageCodec + SSIM (3 parallel lenses).** The
 capability probe passed (pdf-lib replaces an image XObject in place → measured **375 KB → 43 KB, 88.5% off**,
 still-valid PDF). Fixed in-phase: **gray+alpha (2-channel) images were flattened to black** (only RGBA was
 handled) → now composited onto white; discovered **pdf-lib 1.17.1's `EncryptedPDFError` is broken** (ES5
@@ -383,13 +384,13 @@ reliable `doc.isEncrypted` flag instead; removed the public-barrel leak of low-l
 generic + non-Error parse failures, image-free weigh, grayscale/RGBA/gray+alpha encode, real grayscale-SSIM
 branch, `pdf-images` mirror test, typed-error assertion in the FormatAdapter conformance suite). **Deferred:**
 
-- _minor→must-do-in-step-3_ · Untrusted-input hardening: bound sharp `limitInputPixels` (+ optional per-image timeout) before `slim` decodes untrusted pixels, and add a PDF input-size guard / note that pdf-lib parse isn't decompression-bomb-hardened. Bundle with the step-3 safety work (atomic write, signed/encrypted refuse). weigh only sums byte lengths today (no pixel decode), and the CLI isn't wired yet, so nothing untrusted reaches sharp in step 2. → v0.1 step 3.
-- _minor_ · **Partially addressed in step 5, remainder deferred.** The golden corpus now carries a real over-budget deck (the 9 MB SpaceX roadshow); the signed/encrypted paths stay on **synthetic** fixtures (deterministic, and the flag-check + refuse logic is exercised there). Seeding a **real encrypted PDF** for an end-to-end `ENCRYPTED_PDF` test is the only piece not done — a genuine public/license-clean encrypted sample is hard to source, so → **post-v0.1**.
+- _minor→must-do-with-`slim`_ · Untrusted-input hardening: bound sharp `limitInputPixels` (+ optional per-image timeout) before `slim` decodes untrusted pixels, and add a PDF input-size guard / note that pdf-lib parse isn't decompression-bomb-hardened. Bundle with the `slim` safety work (atomic write, signed/encrypted refuse). weigh only sums byte lengths today (no pixel decode), and the CLI isn't wired yet, so nothing untrusted reaches sharp yet. → with `slim` in v0.1.
+- _minor_ · **Partially addressed by the golden corpus, remainder deferred.** The golden corpus now carries a real over-budget deck (the 9 MB SpaceX roadshow); the signed/encrypted paths stay on **synthetic** fixtures (deterministic, and the flag-check + refuse logic is exercised there). Seeding a **real encrypted PDF** for an end-to-end `ENCRYPTED_PDF` test is the only piece not done — a genuine public/license-clean encrypted sample is hard to source, so → **post-v0.1**.
 - _nit_ · `weigh` attribution is images-vs-other; fonts + inline images fold into "other". Finer breakdown later. → post-v0.1.
 - _nit_ · SSIM ignores remainder pixels beyond the last full 8×8 block (standard non-overlapping SSIM); optimistic for tiny images. Acceptable at our sizes; revisit if it matters. → post-v0.1.
 - _nit_ · add `sideEffects:false` to `@onadiet/core` too (already on `@onadiet/pdf`). → housekeeping.
 
-**v0.1 step-3 review (`slim` end-to-end, 3 parallel lenses).** Fixed in-phase — the reviews caught real
+**v0.1 review: `slim` end-to-end (3 parallel lenses).** Fixed in-phase — the reviews caught real
 silent-corruption bugs: **deleting `/SMask` destroyed soft transparency**, and `/Mask` (color-key),
 `/Decode` (inversion), and ICCBased colorspaces would all corrupt on re-encode → `slim` now only touches
 **"simply slimmable"** images (single-filter DCTDecode, Device gray/RGB, no SMask/Mask/Decode) and leaves
@@ -400,18 +401,18 @@ wrapped → typed `DietFailure`); `save({ updateFieldAppearances: false })` to n
 `encode` got the pixel cap too; +12 tests (floor-binds, grayscale, multi-image, SMask-skip, invalid-request,
 receipt method, `levers`/`hasSignature`/`slimmable` coverage). **Deferred:**
 
-- _minor_ · **FlateDecode-photo → JPEG recode** (spec ladder step 3) is not implemented — v0.1 slims **DCTDecode images only**; a lossless-stored photo isn't recoded yet. The recode ladder tier stays dormant for real PDFs. → post-v0.1 (needs zlib-inflate + raw-sample colorspace handling).
+- _minor_ · **FlateDecode-photo → JPEG recode** (the ladder's last tier in the [PDF guide](./guide/pdf.md)) is not implemented — v0.1 slims **DCTDecode images only**; a lossless-stored photo isn't recoded yet. The recode ladder tier stays dormant for real PDFs. → post-v0.1 (needs zlib-inflate + raw-sample colorspace handling).
 - _minor_ · Performance/memory: `buildImageLevers` decodes + retains every slimmable image's raster at once (each capped at 100 MP), and SizeSearch evaluates the **full plan grid** per image (encode+decode+resample+SSIM per candidate) — expensive on large/many images (CI needs a raised test timeout). Bound total pixels / batch the search / coarse-to-fine the grid. → post-v0.1 (fine for typical local use).
 - _minor_ · ICCBased / Indexed / CMYK / Separation images are **skipped** (not slimmed) to avoid colorspace shift. Faithful handling (keep ICC profile / convert correctly) would recover that coverage. → post-v0.1.
 
-**Dependency bumps (2026-07, took over Dependabot #2/#3).** Taken (gate green): CI actions →
+**Dependency bumps (2026-07, taking over two Dependabot PRs).** Taken (gate green): CI actions →
 `checkout@v7` / `pnpm/action-setup@v6` / `setup-node@v6.4.0`; `vite ^7 → ^8` (vitest 4 peers `vite ^8`);
 `@types/node ^22 → ^26`. **Held:** `typescript ~6.0 → ~7.0` — typescript-eslint 8.64 peers
 `typescript >=4.8.4 <6.1.0`, so TS 7 breaks the type-aware lint stack; take it only with a coordinated
 typescript-eslint major bump (its own change). Dependabot will keep re-proposing TS 7 monthly — hold until
 then. Skipped the spurious `prettier ^3.9.5 → ^3.9.4` downgrade.
 
-**v0.1 step-4 review (the CLI, 2 parallel lenses).** Fixed in-phase — the review caught a **critical safety
+**v0.1 review: the CLI (2 parallel lenses).** Fixed in-phase — the review caught a **critical safety
 bug**: the never-overwrite-the-original guard compared path _strings_, so a symlinked `--out`, a
 case-insensitive filesystem (macOS default!), or Unicode-normalization differences could clobber the
 original → now compares real filesystem identity (`dev`+`inode`) via `nodePorts.sameFile`. Also:
@@ -438,11 +439,11 @@ installed. → decision pending.
 **sharp forward-compat + deferred 0.35 bump (2026-07).** sharp 0.34 exposed its types via `declare
 namespace sharp`, so `sharp.OutputInfo` resolved; 0.35 drops the namespace for named type exports, which
 broke a routine Dependabot bump at typecheck. Fixed by inferring the decode types from `toBuffer` instead
-of the namespace annotation (version-agnostic; #15). The actual **0.34 → 0.35 runtime bump is deferred to
-post-v0.1** (#13 closed) — a libvips/mozjpeg change can shift measured JPEG sizes and would invalidate the
+of the namespace annotation (version-agnostic). The actual **0.34 → 0.35 runtime bump is deferred to
+post-v0.1** (its Dependabot PR was closed) — a libvips/mozjpeg change can shift measured JPEG sizes and would invalidate the
 just-calibrated plan floors; take it after the tag, when it'll pass CI cleanly on the forward-compat fix.
 
-**v0.1 step-5 review (golden corpus + integration tests, 4 parallel lenses).** Fixed in-phase — the review
+**v0.1 review: golden corpus + integration tests (4 parallel lenses).** Fixed in-phase — the review
 caught real test-quality defects: the **"never mutates input" test was tautological** (it re-read the file
 from disk and passed a discarded copy, so it could never fail) → now snapshots the same buffer and compares
 after seven real slims; the **infeasible-target test didn't prove the floor bound** (both floor-hit and
@@ -487,7 +488,7 @@ PDF codec), an **untrusted-decode gap** (`estimateContent` decoded without the p
 the `infeasible` branch, never exercising the floor-hit message) and added the floor-hit/infeasible split,
 cross-format "smallest wins", keto/crash auto-switch, cleanse, never-bigger, and content-estimate coverage.
 
-- _done (#19)_ · ~~**Unify the seam conformance suites** into a shared testkit and run them for
+- _done_ · ~~**Unify the seam conformance suites** into a shared testkit and run them for
   `@onadiet/image`; move the **SSIM test into `@onadiet/core`**.~~ Shipped as `@onadiet/testkit`
   (private, source-only): the three conformance runners + raster fixtures, run by both `@onadiet/pdf`
   and `@onadiet/image`; core's ssim test is self-contained (inline rasters, so core stays a dependency
@@ -500,15 +501,15 @@ cross-format "smallest wins", keto/crash auto-switch, cleanse, never-bigger, and
   output; on a 19 MP source that's tens of seconds. Parallelize the independent per-format searches (mind
   per-raster memory), lower AVIF effort, and print progress. → post-v0.2.
 - _minor_ · **Animated-input refusal is untested** (a valid animated WebP/AVIF fixture is fiddly to
-  synthesize with sharp) — add a committed binary fixture with the shared testkit. → next v0.2 step.
+  synthesize with sharp) — add a committed binary fixture with the shared testkit. → later in v0.2.
 - _nit_ · The image `infeasible` message reports the floor-holding size, not the floorless minimum (same
   conservative-estimate class as the PDF nit above). `weigh`'s photo-vs-flat estimate isn't consulted by
   `slim` (auto measures all formats + gates on SSIM, which is strictly better) — spec reconciled. → post-v0.2.
-- _done (#21)_ · ~~Image **golden-corpus integration** + measured floor re-tune (v0.2 step B).~~ Shipped: a
+- _done_ · ~~Image **golden-corpus integration** + measured floor re-tune.~~ Shipped: a
   license-clean 3-image corpus (photo + graphic + RGBA card) in a dedicated `test:integration` job; floors
   re-measured and stand.
-- _done (#22)_ · ~~**SVG** sub-phase (v0.2 step C).~~ Shipped `@onadiet/svg` (svgo) + CLI routing + golden
-  corpus. **v0.2 build steps are complete — next is the tag.**
+- _done_ · ~~**SVG** path.~~ Shipped `@onadiet/svg` (svgo) + CLI routing + golden
+  corpus. **v0.2 is complete — next is the tag.**
 
 **v0.2 SVG (`@onadiet/svg`) review.** Adversarial pass (correctness+security lens; a manual pass first, then
 the subagent lens after a session-limit reset). Fixed in-phase: a **HIGH silent-corruption bug** — `slim`
@@ -524,7 +525,7 @@ literal `]>` inside a quoted entity value mis-slices the sniff (obscure/malforme
 the `weigh` dimension label if a `>` sits inside a quoted attr on the `<svg` tag (label-only). `svgo` is
 caret-pinned per-package (like `sharp`); the lockfile pins the exact version so CI is deterministic.
 
-**v0.3 sub-phase 1 review (the folder engine, 4 parallel lenses: correctness · security · standards ·
+**v0.3 review: the folder engine (4 parallel lenses: correctness · security · standards ·
 testing).** Fixed in-phase — the reviews caught **two HIGH bugs**: (1) `formatFolder` recomputed savings
 with the _throwing_ core `savedPercent`, so an **empty / all-filtered / `.gitkeep`-only folder crashed**
 (exit 2, "inputBytes must be a positive number") instead of a clean 0-files report → now reuses the 0-safe
@@ -550,7 +551,7 @@ refusal). **Deferred (none block the engine):**
 - ~~_[MEDIUM]_ · **Unbounded whole-file reads** — every file (incl. copy-through unknowns) is buffered in
   memory, so a single huge file can OOM. Cross-cutting (single-file mode too, and pdf-lib/sharp already
   buffer): add a per-file size cap (skip-with-reason via `stat().size`) and stream copy-through.~~ **RESOLVED
-  v0.4 (P1):** `--max-input` size cap (stat before read), slimmed folder outputs streamed to disk, single-file
+  in v0.4:** `--max-input` size cap (stat before read), slimmed folder outputs streamed to disk, single-file
   `check` is now stat-only. Default is still uncapped — protection is opt-in via `--max-input`.
 - _[LOW]_ · **Nested symlink inside an explicit `--out` tree** — the output-root symlink guard covers the
   root; a symlink **within** a user-supplied `--out` subtree could still redirect a write. Harden with a
@@ -567,7 +568,7 @@ refusal). **Deferred (none block the engine):**
 - _[nit]_ · `FolderFileEntry` / `FileDecision` are flat optional-heavy interfaces, not discriminated unions
   keyed on `action`; defensible as serialized manifest rows, revisit if the fallbacks proliferate. → watch.
 
-**v0.4 fast path (P3) review (3 parallel lenses: correctness/honesty · perf/edge · testing/docs).** All three
+**v0.4 review: the fast path (3 parallel lenses: correctness/honesty · perf/edge · testing/docs).** All three
 confirmed the two honesty invariants hold under `--fast` (the nominal `grid[0]` is provably the gentlest point;
 the floor is still filtered, never bypassed; never-bigger is double-guarded) and that fast is strictly
 work-reducing. Fixed in-phase — the review's headline was **vacuous end-to-end test coverage**: the image fast
@@ -577,19 +578,19 @@ can't produce) and the full search is strictly smaller. Also: the core "nominal 
 **quality** dimension (a future ascending-ladder edit would silently pick the most aggressive point) → now
 asserts `Math.max(...quality)`; added the missing **floor-fail-under-fast keeps-original**, **recode-tier-skip**
 (a discriminating fast-vs-full pair), and **fast-ignored-when-a-target-is-set** core tests; the non-fast contrast
-now asserts the full 32-point grid, not `> 1`; a **stale `08-PERFORMANCE.md` summary line** still framed the fast
+now asserts the full 32-point grid, not `> 1`; a **stale summary line in the performance design** still framed the fast
 path as "skip the search when there's no target _(next)_" (contradicting the shipped opt-in) → reworded; and the
 recode-tier limitation (fast forgoes the lossless→JPEG recode, so a Flate-stored PDF photo may honestly show no
 savings) is now documented in the CLI + perf specs. Hardening: the budget sweep's `requestFor` now strips `fast`
-so a future guard change can't corrupt the "which plan fits" verdict (LOW-2 defense-in-depth).
+so a future guard change can't corrupt the "which plan fits" verdict (defense in depth for a low-severity finding).
 
 - _[minor]_ · **Single-file `--out <dir>` to a _missing_ directory fails** (`cannot write …`, exit 2) instead of
-  creating it, whereas folder mode mkdirs its output root. Pre-existing (not P3), surfaced during the fast-path
+  creating it, whereas folder mode mkdirs its output root. Pre-existing (not caused by the fast path), surfaced during its
   e2e. A user running `diet photo.jpg --out ./slim` expects `./slim` created. Mkdir the parent in the single-file
   write path (mirror folder mode). → v0.4.x.
 - _[resolved in-PR]_ · ~~**Bound per-file format concurrency inside a folder run.**~~ The concurrent
   per-format search multiplies a single slim's peak memory by the format count; in a folder that would further
-  multiply the file-level pool (`--concurrency` × formats) and defeat P1's OOM bound on `--plan keto|crash` /
+  multiply the file-level pool (`--concurrency` × formats) and defeat the bounded-memory work's OOM bound on `--plan keto|crash` /
   `--format auto`. **Fixed before merge** (review-gate HIGH): `SlimRequest.serialFormats` — the folder runner
   searches each file's formats serially (the file pool already fills the cores), so peak memory stays one
   raster per in-flight file exactly as before; the concurrent win is kept for the standalone/server slim.

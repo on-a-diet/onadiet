@@ -1,5 +1,5 @@
 /**
- * IMAGE GOLDEN CORPUS (v0.2 step B) — the raster size-search proven against real, non-synthetic images.
+ * IMAGE GOLDEN CORPUS — the raster size-search proven against real, non-synthetic images.
  *
  * The unit suites build small synthetic rasters; this one drives the actual {@link imageAdapter.slim}
  * pipeline over three genuine images spanning the content classes (see corpus/README.md) and asserts the
@@ -16,7 +16,7 @@
  *      keep-format minimum by switching to WebP/AVIF;
  *   6. a real RGBA export whose alpha is fully opaque slims to a valid smaller image (the redundant channel
  *      is handled, not corrupted) — genuine non-opaque transparency is covered by the `transparentPng` unit;
- *   7. cleanse keeps the original (a lossless no-op in v0.2);
+ *   7. cleanse keeps the original (a lossless no-op);
  *   8. the input buffers are never mutated.
  *
  * FLOOR RE-TUNE — what this proves, and what it doesn't: the provisional floors (lowcarb 0.96 · balanced
@@ -235,7 +235,7 @@ describe('image golden corpus (real photo + RGB graphic + RGBA card)', () => {
     expect(await heldSsim(card, out)).toBeGreaterThanOrEqual(0.9)
   })
 
-  it('keeps the original under cleanse (a lossless no-op in v0.2)', () => {
+  it('keeps the original under cleanse (a lossless no-op)', () => {
     expect(cardCleanse.outcome.ok).toBe(true)
     if (cardCleanse.outcome.ok) expect(cardCleanse.outcome.keptOriginal).toBe(true)
     expect(cardCleanse.output).toBeNull()

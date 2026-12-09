@@ -1,6 +1,9 @@
 import type { ImageFormat } from './seams'
 
-/** The named quality/fidelity contracts — the "diet plans" (lossless → tiny). */
+/**
+ * The named quality/fidelity contracts — the "diet plans". Listed with the default (`balanced`) second; by
+ * strictness (highest quality floor first) they run cleanse, lowcarb, balanced, keto, crash.
+ */
 export const DIET_PLANS = ['cleanse', 'balanced', 'lowcarb', 'keto', 'crash'] as const
 export type DietPlan = (typeof DIET_PLANS)[number]
 

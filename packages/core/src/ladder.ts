@@ -3,21 +3,21 @@
  *
  * Turns a {@link PlanSpec} into the {@link Ladder} the size-search walks and the SSIM floor it must hold.
  *
- * **VALIDATED against the golden corpus (v0.1 step 5).** These floors were reasoned starting points, then
+ * **VALIDATED against the PDF golden corpus.** These floors were reasoned starting points, then
  * measured on a real 9 MB / 224-image deck — each plan's floor-limited slim came out at
  * `cleanse` 0% off (lossless no-op in v0.1) · `lowcarb` ~10% · `balanced` ~47% · `keto` ~59% · `crash` ~64%,
  * a clean monotonic progression, so the numbers stand. The integration test enforces the core ordering
  * (`lowcarb` > `balanced` > `keto`) plus the `cleanse` no-op; the `cleanse`/`crash` endpoints above are
  * measured, not asserted. See [the PDF guide](../../../docs/guide/pdf.md) and that test.
  *
- * **RE-MEASURED on standalone images (v0.2 step B).** The same table is shared with `@onadiet/image`, so it
+ * **RE-MEASURED on standalone images.** The same table is shared with `@onadiet/image`, so it
  * was re-measured on a real photo + flat graphic + RGBA card. Each plan HOLDS its floor and BINDS SENSIBLY on
  * the photo (up-direction SSIM, i.e. counting downscale cost): `lowcarb` 0.982 (≥ 0.96) @ ~24% smaller,
  * `balanced` 0.944 (≥ 0.90) @ ~55%, `keto` 0.814 (just above 0.80) @ ~88% — bytes AND quality monotonic
  * across plans. So there's no reason to move the thresholds. (This confirms the floors are *enforced* and
  * *behave sensibly on real content* — it does not claim the numbers are provably optimal.) The floor is
  * codec-agnostic, so the format-switch lever (WebP/AVIF) changes the *savings*, not the guaranteed quality.
- * See [docs/06-IMAGES](../../../docs/06-IMAGES.md) and the image golden-corpus integration test.
+ * See [the images guide](../../../docs/guide/images.md) and the image golden-corpus integration test.
  */
 import { OnadietError } from './types'
 import type { DietPlan } from './types'

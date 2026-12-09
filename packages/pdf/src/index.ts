@@ -1,8 +1,8 @@
 /**
  * `@onadiet/pdf` — the PDF format adapter.
  *
- * Implements the `@onadiet/core` seams for PDFs: `detect` · `weigh` (v0.1 step 2), with `slim` to follow in
- * step 3 on the capability proven by the image-replace probe. Parse/rebuild via pdf-lib; pixels via
+ * Implements the `@onadiet/core` seams for PDFs: `detect` · `weigh` · `slim`. `slim` replaces image XObjects
+ * in place, a capability the image-replace probe test pins down. Parse/rebuild via pdf-lib; pixels via
  * sharp/mozjpeg (JPEG/DCTDecode out — the one lossy filter valid inside a PDF). SSIM `QualityMetric` for the
  * floor. Permissive-only. Depends on core; core never depends on this.
  */

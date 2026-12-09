@@ -12,6 +12,19 @@ frozen history up to 0.1.1; new entries go here.
 
 - Releases are now published from a pushed version tag, with npm provenance.
 
+### Fixed
+
+- **`@onadiet/pdf`, `onadiet`:** JPEG images whose filter is written as a one-element array, `/Filter [ /DCTDecode ]`,
+  are now slimmed instead of skipped; images with real decode parameters are still left untouched. A kept-original
+  receipt now says why.
+- **`onadiet`:** `diet plan --json` reports `"action": "plan"` on every outcome; a dry run used to say `"slim"`.
+- **`onadiet`, `@onadiet/image`:** messages no longer name a release; the refusal to overwrite the original now says
+  why and suggests another `--out`.
+- **`onadiet`:** `--to-total` applies the gentlest plan that fits, as documented, instead of `balanced` when the
+  stricter `lowcarb` already fit the budget.
+- **`@onadiet/svg`, `@onadiet/image`:** an invalid request is reported as a typed failure in every format
+  (`UNKNOWN_PLAN`, `INVALID_SIZE`) instead of throwing or a misleading error; only direct library callers see this.
+
 ## [0.1.1] — 2026-07-21
 
 ### Changed
