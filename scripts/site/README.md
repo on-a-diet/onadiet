@@ -18,6 +18,10 @@ folder with no build step; these scripts only produce files that are committed i
 ```
 
 Shared helpers: `html.mjs` (tag scanner), `png.mjs` (PNG structure reader), `opaque.mjs` (alpha strip).
+`html.mjs` cuts every comment and `<script>` element out in one left-to-right pass before it reads tags: a
+comment ends at the first `-->` or `--!>`, a script at the first `</script` followed by whitespace, `/` or `>`,
+and an unterminated one runs to the end of the page. It never rescans its own output, so a commented-out or
+scripted tag never counts and text on either side of a cut is never read as new markup.
 
 ## render-banner.mjs
 
@@ -57,8 +61,10 @@ deterministic. Backticks are stripped from every summary and description. `site/
 ## check-site.mjs
 
 ```
-node scripts/site/check-site.mjs
+pnpm run check:site
 ```
+
+(`node scripts/site/check-site.mjs` directly.)
 
 Pure Node, no browser. Prints one line per problem and exits 1, or prints `site checks passed` and exits 0.
 Any file it cannot read or parse is a problem. Pages are the top-level `site/*.html` files only (subfolders are not scanned). Messages are prefixed with
@@ -96,12 +102,16 @@ whole opaque PNG of the declared size, not that it looks right).
 ## Tests
 
 ```
-node --test tests/scripts/site/*.test.mjs
+pnpm run test:site
 ```
+
+(`node --test tests/scripts/site/*.test.mjs` directly; pass the files, not the folder.)
 
 `png.mjs`, `html.mjs`, the llms generator and the pure checks need only Node. The tests that build an RGBA
 image or strip alpha (`render-banner.test.mjs`, one case in `check-site.test.mjs`) load `sharp` from
 `packages/image`, so run `pnpm install` first; without it they fail with "sharp not found". `png-fixtures.mjs`
 builds synthetic PNGs for the tests. `check-site.test.mjs` runs the gate on the real `site/`, then on a temp copy per
-planted defect (and on legitimate variations that must still pass). Nothing in CI runs `check-site` or
-these tests yet (the CI workflow skips `site/**`); wiring them in is separate work, and Chrome will never run there.
+planted defect (and on legitimate variations that must still pass). CI's `check` job runs `pnpm run test:site`
+and `pnpm run check:site` after install, on Node 22 and 24, so both are required checks on every pull request, and
+`pnpm run check` runs them locally. (A push to `main` that touches only `site/` or `assets/` skips CI; its pull
+request already ran them.) Chrome never runs in CI.

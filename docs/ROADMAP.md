@@ -604,9 +604,11 @@ a pattern no two quantifiers can share; the SVG adapter found its root tag with 
 `<svg`, so a run of unclosed ones took quadratic time (200 KB, about 5 seconds; found by the review, not the scan),
 and now takes two linear scans. **Deferred:**
 
-- _minor_ · `scripts/site/html.mjs` (four alerts: a script-tag filter and multi-character sanitization). Site tooling,
-  run only on this repository's own pages and never published; fix each or dismiss it with its reason. → the next
-  site-tooling change.
+- _[resolved]_ · ~~_minor_ · `scripts/site/html.mjs` (four alerts: a script-tag filter and multi-character
+  sanitization).~~ Fixed, not dismissed: comments and `<script>` elements are now cut out in one left-to-right pass
+  instead of by regex replaces, which also missed comments ending in `--!>` and end tags such as `</script foo>`.
+  CI's `check` job now runs the site checker and its tests (`pnpm run test:site`, `pnpm run check:site`), which no
+  workflow ran before.
 - _minor_ · `--include`/`--exclude` globs compile each `*` to `[^/]*`, so a pattern with many stars takes polynomial
   time in the length of a path segment: `*a*a*a*a` took 129 ms on a 201-character name, 2.1 s on 401 and 31 s on 801.
   The pattern is the user's own and a segment holds at most 255 bytes on common filesystems, so only an unusual
