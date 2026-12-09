@@ -3,6 +3,7 @@ import {
   DIET_PLANS,
   ladderForPlan,
   provisionalFloor,
+  readabilityFloor,
   resolvePlan,
   tuningForPlan,
 } from '../src/index'
@@ -45,5 +46,17 @@ describe('plan tuning (provisional ladders + floors)', () => {
         expect(scale[i]).toBeGreaterThan(0)
       }
     }
+  })
+})
+
+describe('readability floor (minimum effective ppi)', () => {
+  it('sets the per-plan minimum, and none for cleanse and crash', () => {
+    const ppi = (plan: (typeof DIET_PLANS)[number]): number | undefined =>
+      readabilityFloor(resolvePlan(plan))
+    expect(ppi('lowcarb')).toBe(200)
+    expect(ppi('balanced')).toBe(150)
+    expect(ppi('keto')).toBe(120)
+    expect(ppi('cleanse')).toBeUndefined()
+    expect(ppi('crash')).toBeUndefined()
   })
 })
