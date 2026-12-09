@@ -20,10 +20,10 @@
  * from the page itself (it is not inheritable).
  *
  * The input is untrusted: all work is metered against document-wide budgets — content bytes scanned
- * (including every inflate attempt), form invocations, and structural units (page-tree nodes, resource
+ * (including every inflate attempt and the bytes it produces), form invocations, and structural units (page-tree nodes, resource
  * entries, reachable-set iterations, per-page fallback applications, array entries) — and per-page budgets
  * for content. Once the document budget is spent, measurement stops and every image is assumed. Decoded
- * content and resource tables are memoized, nothing from a content stream is interned into a global pool,
+ * content (up to a bound) and resource tables are memoized, nothing from a content stream is interned into a global pool,
  * and the document is never modified. The only throw is the caller's cancellation.
  */
 import { inflateSync } from 'node:zlib'
@@ -40,7 +40,7 @@ import {
   type PDFObject,
 } from 'pdf-lib'
 import { ContentStreamError, scanOperators } from './content-stream'
-import type { Operand } from './content-stream'
+import type { NameOperand, Operand } from './content-stream'
 import type { PdfImage } from './pdf-images'
 
 /** An image's effective resolution and how it was determined. */
@@ -90,11 +90,11 @@ export interface MeasureOptions {
 export const MAX_CONTENT_BYTES = 32 * 1024 * 1024
 /** Decoded content kept for reuse across pages; the memo is dropped when it would grow past this. */
 const MAX_MEMO_BYTES = 128 * 1024 * 1024
+/** Charge for a failed inflate, per compressed byte (capped at the per-stream size cap). */
+const FAILED_INFLATE_FACTOR = 64
 /** Form XObject nesting limit. */
 const MAX_FORM_DEPTH = 8
 const MAX_GRAPHICS_STATE_DEPTH = 4096
-/** The PDF limit on a name's length in bytes; a longer one is invalid. */
-const MAX_NAME_LENGTH = 127
 const DEFAULT_PAGE_POINTS = { width: 612, height: 792 }
 
 type Matrix = readonly [number, number, number, number, number, number]
@@ -214,8 +214,9 @@ function userUnit(pageNode: PDFDict): number {
 /** The stream's decoded bytes when it is unfiltered or a single FlateDecode without parameters. */
 function decodeContent(stream: PDFRawStream, meter: Meter): Uint8Array {
   const dict = stream.dict
-  const parms = dict.lookup(PDFName.of('DecodeParms')) ?? dict.lookup(PDFName.of('DP'))
-  if (parms !== undefined && parms !== PDFNull) throw new UnreadablePage('decode parameters')
+  if (!hasNoDecodeParms(dict.lookup(PDFName.of('DecodeParms')) ?? dict.lookup(PDFName.of('DP')))) {
+    throw new UnreadablePage('decode parameters')
+  }
   let filter: PDFObject | undefined =
     dict.lookup(PDFName.of('Filter')) ?? dict.lookup(PDFName.of('F'))
   if (filter instanceof PDFArray && filter.size() === 1) filter = filter.lookup(0)
@@ -224,13 +225,25 @@ function decodeContent(stream: PDFRawStream, meter: Meter): Uint8Array {
     return stream.contents
   }
   if (filter !== PDFName.of('FlateDecode')) throw new UnreadablePage('unsupported filter')
-  meter.scan(stream.contents.length) // an inflate attempt costs at least its input
+  const compressed = stream.contents.length
+  meter.scan(compressed) // an inflate attempt costs at least its input
+  let inflated: Uint8Array
   try {
-    return inflateSync(stream.contents, { maxOutputLength: MAX_CONTENT_BYTES })
+    inflated = inflateSync(stream.contents, { maxOutputLength: MAX_CONTENT_BYTES })
   } catch {
-    meter.scan(MAX_CONTENT_BYTES) // a failed inflate may have produced up to the cap before giving up
+    // A failed inflate may have produced output before giving up: charge a bounded multiple of the input, so a
+    // few damaged streams in an honest file are cheap while a flood of bombs still exhausts the budget.
+    meter.scan(Math.min(compressed * FAILED_INFLATE_FACTOR, MAX_CONTENT_BYTES))
     throw new UnreadablePage('stream did not inflate within the size cap')
   }
+  meter.scan(inflated.length) // every inflation counts, including repeats after the memo was cleared
+  return inflated
+}
+
+/** Absent, `null` or `[null]` decode parameters: nothing to apply. */
+function hasNoDecodeParms(parms: PDFObject | undefined): boolean {
+  if (parms === undefined || parms === PDFNull) return true
+  return parms instanceof PDFArray && parms.size() === 1 && parms.lookup(0) === PDFNull
 }
 
 interface XObjectEntry {
@@ -301,7 +314,9 @@ class DocumentReader {
       let total = 0
       for (let i = 0; i < contents.size(); i += 1) {
         this.meter.charge(1)
-        const bytes = this.stream(contents.get(i))
+        const entry = contents.get(i)
+        if (entry === PDFNull) continue
+        const bytes = this.stream(entry)
         total += bytes.length + 1
         if (total > MAX_CONTENT_BYTES) throw new UnreadablePage('content too large')
         parts.push(bytes, new Uint8Array([32]))
@@ -397,7 +412,9 @@ class DocumentReader {
       if (entry === undefined) continue
       if (entry.kind === 'image') {
         out.add(entry.tag)
-      } else if (depth < MAX_FORM_DEPTH && !visitedForms.has(entry.tag)) {
+      } else if (!visitedForms.has(entry.tag)) {
+        // An image drawn only beyond the cap would stay unreached: the page is unreadable instead.
+        if (depth >= MAX_FORM_DEPTH) throw new UnreadablePage('forms nested too deep')
         visitedForms.add(entry.tag)
         this.collect(formResources(entry.stream, resources), depth + 1, visitedForms, out)
       }
@@ -451,6 +468,22 @@ class Meter {
   }
 }
 
+/** Lets the event loop run (timers, I/O) when the measurement has held it for a while. */
+class Yielder {
+  private last = Date.now()
+
+  /** Yield now if `YIELD_AFTER_MS` have passed since the last yield (or always, with `force`). */
+  async maybe(signal: AbortSignal | undefined, force = false): Promise<void> {
+    if (!force && Date.now() - this.last < YIELD_AFTER_MS) return
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    this.last = Date.now()
+    throwIfAborted(signal)
+  }
+}
+
+/** Longest the measurement runs without handing control back to the event loop. */
+const YIELD_AFTER_MS = 10
+
 /** Walks one page's content (and the forms it draws), recording the lowest measured ppi per image. */
 class PageWalker {
   readonly measured = new Map<string, number>()
@@ -462,15 +495,21 @@ class PageWalker {
     private readonly page: PageGeometry,
     private readonly meters: readonly Meter[],
     private readonly signal: AbortSignal | undefined,
+    private readonly yielder: Yielder,
   ) {}
 
-  walk(bytes: Uint8Array, start: Matrix, resources: PDFDict | undefined, depth: number): void {
+  async walk(
+    bytes: Uint8Array,
+    start: Matrix,
+    resources: PDFDict | undefined,
+    depth: number,
+  ): Promise<void> {
     for (const meter of this.meters) meter.scan(bytes.length)
     let ctm = start
     const stack: Matrix[] = []
     for (const { operator, operands, operandCount } of scanOperators(bytes)) {
       this.operators += 1
-      if ((this.operators & 0xfff) === 0) throwIfAborted(this.signal)
+      if ((this.operators & 0x3ff) === 0) await this.yielder.maybe(this.signal)
       if (operator === 'q') {
         if (stack.length >= MAX_GRAPHICS_STATE_DEPTH) {
           throw new UnreadablePage('state nested too deep')
@@ -485,13 +524,18 @@ class PageWalker {
       } else if (operator === 'Do') {
         const operand = operands[0]
         if (operandCount !== 1 || !isName(operand)) throw new UnreadablePage('malformed Do')
-        this.draw(operand.name, ctm, resources, depth)
+        if (operand.tooLong === true) throw new UnreadablePage('name too long')
+        await this.draw(operand.name, ctm, resources, depth)
       }
     }
   }
 
-  private draw(name: string, ctm: Matrix, resources: PDFDict | undefined, depth: number): void {
-    if (name.length > MAX_NAME_LENGTH) throw new UnreadablePage('name too long')
+  private async draw(
+    name: string,
+    ctm: Matrix,
+    resources: PDFDict | undefined,
+    depth: number,
+  ): Promise<void> {
     const entry = this.reader.xobject(resources, name)
     if (entry === undefined) return
     if (entry.kind === 'image') {
@@ -500,7 +544,7 @@ class PageWalker {
     }
     if (depth >= MAX_FORM_DEPTH) throw new UnreadablePage('forms nested too deep')
     for (const meter of this.meters) meter.formCall()
-    this.walk(
+    await this.walk(
       this.reader.form(entry.stream),
       multiply(formMatrix(entry.stream.dict), ctm),
       formResources(entry.stream, resources),
@@ -524,7 +568,7 @@ class PageWalker {
   }
 }
 
-function isName(operand: Operand | undefined): operand is { readonly name: string } {
+function isName(operand: Operand | undefined): operand is NameOperand {
   return typeof operand === 'object' && operand !== null
 }
 
@@ -658,14 +702,15 @@ function* leafPages(
 /**
  * The effective resolution of every image with a known pixel size, keyed by the image's indirect-reference
  * tag. An image with no entry (a document with no pages) has no placement; the caller decides what that
- * means. When measurement stops early, every image is assumed (figure 0 if no page was seen). Throws only the abort error when
- * `options.signal` fires.
+ * means. When measurement stops early, every image is assumed (figure 0 if no page was seen). It hands
+ * control back to the event loop regularly, so a timer-based signal can fire mid-measurement. Rejects only
+ * with the abort error when `options.signal` fires.
  */
-export function measurePlacements(
+export async function measurePlacements(
   doc: PDFDocument,
   images: readonly PdfImage[],
   options: MeasureOptions = {},
-): Map<string, ImagePlacement> {
+): Promise<Map<string, ImagePlacement>> {
   const limits = { ...DEFAULT_LIMITS, ...options.limits }
   const imagesByTag = new Map<string, PdfImage>()
   for (const image of images) {
@@ -686,10 +731,11 @@ export function measurePlacements(
   let anyPoisoned = false
   const largest = new PageEnvelope()
   let stopped = false // the tree or the budget failed: no figure can be trusted
+  const yielder = new Yielder()
 
   try {
     for (const leaf of leafPages(doc, documentMeter, limits)) {
-      throwIfAborted(options.signal)
+      await yielder.maybe(options.signal, true)
       documentMeter.charge(1)
       const box = pageBox(leaf.mediaBox, leaf.cropBox)
       largest.add(geometryOf(box, 1))
@@ -714,12 +760,13 @@ export function measurePlacements(
           geometry,
           [new Meter(limits.pageScanBytes, limits.pageFormCalls), documentMeter],
           options.signal,
+          yielder,
         )
         walker = pageWalker
         let readable = !documentMeter.exhausted
         if (readable) {
           try {
-            pageWalker.walk(reader.page(leaf.node), IDENTITY, resources, 0)
+            await pageWalker.walk(reader.page(leaf.node), IDENTITY, resources, 0)
           } catch (error) {
             // Only this module's own "cannot read faithfully" errors; anything else is a bug or a pdf-lib
             // failure and is handled by the page-level catch below.

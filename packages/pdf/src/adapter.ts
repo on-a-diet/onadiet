@@ -118,11 +118,14 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
       sharpImageCodec,
       ssimMetric,
       request.signal,
-      measurePlacements(
-        doc,
-        images,
-        request.signal === undefined ? {} : { signal: request.signal },
-      ),
+      // cleanse never re-encodes and reports no readability, so it does not measure.
+      spec.plan === 'cleanse'
+        ? new Map()
+        : await measurePlacements(
+            doc,
+            images,
+            request.signal === undefined ? {} : { signal: request.signal },
+          ),
     )
     const slimmableBytes = pdfLevers.reduce((sum, lever) => sum + lever.image.bytes, 0)
     const fixedBytes = Math.max(0, input.length - slimmableBytes)

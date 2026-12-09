@@ -84,9 +84,17 @@ describe('scanOperators', () => {
     expect(new ContentStreamError('x').name).toBe('ContentStreamError')
   })
 
-  it('keeps a name past the length cap bounded', () => {
-    const [op] = [...scanOperators(Buffer.from(`/${'A'.repeat(100_000)} Do`))]
-    expect((op?.operands[0] as { name: string }).name.length).toBeGreaterThan(127)
-    expect((op?.operands[0] as { name: string }).name.length).toBeLessThan(1000)
+  it('flags a name past the length cap without building it, escapes included', () => {
+    const plain = [...scanOperators(Buffer.from(`/${'A'.repeat(100_000)} Do`))][0]
+    expect(plain?.operands[0]).toEqual({ name: '', tooLong: true })
+    const escaped = [...scanOperators(Buffer.from(`/${'#41'.repeat(1 << 18)} Do`))][0]
+    expect(escaped?.operands[0]).toEqual({ name: '', tooLong: true })
+  })
+
+  it('accepts a name of exactly 127 bytes, escapes counting as one byte each', () => {
+    const [op] = [...scanOperators(Buffer.from(`/${'#41'.repeat(127)} Do`))]
+    expect(op?.operands[0]).toEqual({ name: 'A'.repeat(127) })
+    const [over] = [...scanOperators(Buffer.from(`/${'#41'.repeat(128)} Do`))]
+    expect(over?.operands[0]).toEqual({ name: '', tooLong: true })
   })
 })

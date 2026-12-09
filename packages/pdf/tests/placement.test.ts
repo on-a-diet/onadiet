@@ -1,7 +1,16 @@
 import { deflateSync } from 'node:zlib'
 import { describe, expect, it, vi } from 'vitest'
-import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFRawStream, type PDFRef } from 'pdf-lib'
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNull,
+  type PDFRawStream,
+  type PDFRef,
+} from 'pdf-lib'
 import sharp from 'sharp'
+import { pdfAdapter } from '../src/index'
 import { findImages } from '../src/pdf-images'
 import {
   MAX_CONTENT_BYTES,
@@ -93,7 +102,7 @@ async function placements(
   }
   const reloaded = await PDFDocument.load(await doc.save())
   const found = findImages(reloaded)
-  const byTag = measurePlacements(reloaded, found, options)
+  const byTag = await measurePlacements(reloaded, found, options)
   const out: Record<string, ImagePlacement | undefined> = {}
   for (const image of found) {
     // images are told apart by their (distinct) pixel width
@@ -579,7 +588,7 @@ describe('measurePlacements — full-page assumption', () => {
     page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { A: image.ref } }))
     const reloaded = await PDFDocument.load(await doc.save())
     const found = findImages(reloaded)
-    const p = measurePlacements(reloaded, found).get(found[0]?.ref.tag ?? '')
+    const p = (await measurePlacements(reloaded, found)).get(found[0]?.ref.tag ?? '')
     expect(p).toEqual({ ppi: 72, placement: 'assumed-full-page' })
   })
 
@@ -600,7 +609,7 @@ describe('measurePlacements — full-page assumption', () => {
     page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { A: image.ref } }))
     const reloaded = await PDFDocument.load(await doc.save())
     const found = findImages(reloaded)
-    expect(measurePlacements(reloaded, found).get(found[0]?.ref.tag ?? '')?.placement).toBe(
+    expect((await measurePlacements(reloaded, found)).get(found[0]?.ref.tag ?? '')?.placement).toBe(
       'assumed-full-page',
     )
   })
@@ -621,7 +630,7 @@ describe('measurePlacements — full-page assumption', () => {
     const reloaded = await PDFDocument.load(await doc.save())
     const found = findImages(reloaded)
     // measured would be 72 ppi too, so tell the two apart by the label
-    expect(measurePlacements(reloaded, found).get(found[0]?.ref.tag ?? '')?.placement).toBe(
+    expect((await measurePlacements(reloaded, found)).get(found[0]?.ref.tag ?? '')?.placement).toBe(
       'assumed-full-page',
     )
   })
@@ -670,7 +679,7 @@ describe('measurePlacements — safety', () => {
     await doc.embedJpg(await flat(100, 100))
     const reloaded = await PDFDocument.load(await doc.save())
     const before = await reloaded.save()
-    expect(() => measurePlacements(reloaded, findImages(reloaded))).not.toThrow()
+    await expect(measurePlacements(reloaded, findImages(reloaded))).resolves.toBeDefined()
     expect((await reloaded.save()).length).toBe(before.length)
   })
 })
@@ -772,25 +781,40 @@ describe('measurePlacements — one document-wide work meter', () => {
     }
   })
 
-  it('charges an inflate that fails the full cap, so a few bombs exhaust the budget', async () => {
-    const r = await placements(
-      { a: 600 },
-      ({ ref, doc }) => {
-        const bomb = (): PDFRef =>
-          doc.context.register(
-            doc.context.stream(deflateSync(Buffer.alloc(MAX_CONTENT_BYTES + 1024)), {
-              Filter: 'FlateDecode',
-            }),
-          )
-        return [
+  describe('failed inflates are charged in proportion to their input', () => {
+    const bomb = (doc: PDFDocument): PDFRef =>
+      doc.context.register(
+        doc.context.stream(deflateSync(Buffer.alloc(MAX_CONTENT_BYTES + 1024)), {
+          Filter: 'FlateDecode',
+        }),
+      )
+    // A bomb deflates to ~33 KB, so it is charged ~2 MiB: two exhaust a 3 MiB budget, one does not.
+    const limits = { documentScanBytes: 3 * 1024 * 1024 }
+
+    it('a flood of bombs exhausts the budget', async () => {
+      const r = await placements(
+        { a: 600 },
+        ({ ref, doc }) => [
           { content: DRAW, images: { Im0: ref('a') } },
-          { content: '', contentRef: bomb() },
-          { content: '', contentRef: bomb() },
-        ]
-      },
-      { limits: { documentScanBytes: MAX_CONTENT_BYTES + 100 } },
-    )
-    expect(placementOf(r)?.placement).toBe('assumed-full-page')
+          { content: '', contentRef: bomb(doc) },
+          { content: '', contentRef: bomb(doc) },
+        ],
+        { limits },
+      )
+      expect(placementOf(r)?.placement).toBe('assumed-full-page')
+    })
+
+    it('one damaged stream in an honest file leaves the rest measured', async () => {
+      const r = await placements(
+        { a: 600 },
+        ({ ref, doc }) => [
+          { content: '', contentRef: bomb(doc) },
+          { content: DRAW, images: { Im0: ref('a') } },
+        ],
+        { limits },
+      )
+      expect(placementOf(r)?.placement).toBe('measured')
+    })
   })
 
   it('stops promptly when the signal aborts inside the page loop', async () => {
@@ -803,9 +827,9 @@ describe('measurePlacements — one document-wide work meter', () => {
     }
     const reloaded = await PDFDocument.load(await doc.save())
     controller.abort()
-    expect(() =>
+    await expect(
       measurePlacements(reloaded, findImages(reloaded), { signal: controller.signal }),
-    ).toThrow()
+    ).rejects.toThrow()
   })
 })
 
@@ -842,14 +866,14 @@ describe('measurePlacements — the page tree is walked, not expanded', () => {
   it('returns at once for a shared-subtree page tree 25 levels deep, every image assumed', async () => {
     const { doc, images } = await treeDocument('dag', 25)
     const started = Date.now()
-    const out = measurePlacements(doc, images)
+    const out = await measurePlacements(doc, images)
     expect(Date.now() - started).toBeLessThan(1_000)
     expect(out.get(images[0]?.ref.tag ?? '')?.placement).toBe('assumed-full-page')
   })
 
   it('refuses a cyclic page tree', async () => {
     const { doc, images } = await treeDocument('cycle', 3)
-    expect(measurePlacements(doc, images).get(images[0]?.ref.tag ?? '')?.placement).toBe(
+    expect((await measurePlacements(doc, images)).get(images[0]?.ref.tag ?? '')?.placement).toBe(
       'assumed-full-page',
     )
   })
@@ -858,9 +882,10 @@ describe('measurePlacements — the page tree is walked, not expanded', () => {
     const deep = await treeDocument('chain', 12)
     const tag = deep.images[0]?.ref.tag ?? ''
     expect(
-      measurePlacements(deep.doc, deep.images, { limits: { maxTreeDepth: 5 } }).get(tag)?.placement,
+      (await measurePlacements(deep.doc, deep.images, { limits: { maxTreeDepth: 5 } })).get(tag)
+        ?.placement,
     ).toBe('assumed-full-page')
-    expect(measurePlacements(deep.doc, deep.images).get(tag)).toEqual({
+    expect((await measurePlacements(deep.doc, deep.images)).get(tag)).toEqual({
       ppi: 300,
       placement: 'measured',
     })
@@ -880,7 +905,7 @@ describe('measurePlacements — the page tree is walked, not expanded', () => {
     const root = doc.catalog.lookup(PDFName.of('Pages'), PDFDict)
     const kid = root.lookup(PDFName.of('Kids'), PDFArray).get(0)
     root.set(PDFName.of('Kids'), doc.context.obj([kid, kid]))
-    expect(measurePlacements(doc, images).get(images[0]?.ref.tag ?? '')?.placement).toBe(
+    expect((await measurePlacements(doc, images)).get(images[0]?.ref.tag ?? '')?.placement).toBe(
       'assumed-full-page',
     )
   })
@@ -889,7 +914,7 @@ describe('measurePlacements — the page tree is walked, not expanded', () => {
     const { doc, images } = await treeDocument('chain', 1)
     const root = doc.catalog.lookup(PDFName.of('Pages'), PDFDict)
     root.set(PDFName.of('Kids'), doc.context.obj([42]))
-    expect(measurePlacements(doc, images).get(images[0]?.ref.tag ?? '')).toEqual({
+    expect((await measurePlacements(doc, images)).get(images[0]?.ref.tag ?? '')).toEqual({
       ppi: 0,
       placement: 'assumed-full-page',
     })
@@ -915,7 +940,7 @@ describe('measurePlacements — the page tree is walked, not expanded', () => {
     const reloaded = await PDFDocument.load(await doc.save())
     const images = findImages(reloaded)
     const tag = images[0]?.ref.tag ?? ''
-    expect(measurePlacements(reloaded, images).get(tag)).toEqual({
+    expect((await measurePlacements(reloaded, images)).get(tag)).toEqual({
       ppi: 300,
       placement: 'measured',
     })
@@ -923,7 +948,7 @@ describe('measurePlacements — the page tree is walked, not expanded', () => {
     leaf.node.set(PDFName.of('Contents'), doc.context.register(doc.context.stream('')))
     const undrawn = await PDFDocument.load(await reloaded.save())
     const found = findImages(undrawn)
-    expect(measurePlacements(undrawn, found).get(found[0]?.ref.tag ?? '')?.placement).toBe(
+    expect((await measurePlacements(undrawn, found)).get(found[0]?.ref.tag ?? '')?.placement).toBe(
       'measured',
     )
   })
@@ -970,7 +995,7 @@ describe('measurePlacements — edge figures', () => {
     const reloaded = await PDFDocument.load(await doc.save())
     edit(reloaded.getPages()[0]?.node as PDFDict)
     const found = findImages(reloaded)
-    return measurePlacements(reloaded, found).get(found[0]?.ref.tag ?? '')
+    return (await measurePlacements(reloaded, found)).get(found[0]?.ref.tag ?? '')
   }
 
   it('treats a page box too small to invert as unreadable (the default page), never non-finite', async () => {
@@ -991,5 +1016,134 @@ describe('measurePlacements — edge figures', () => {
       node.set(PDFName.of('UserUnit'), node.context.obj(1e-320)),
     )
     expect(placement).toEqual({ ppi: 0, placement: 'assumed-full-page' })
+  })
+})
+
+describe('measurePlacements — inflated output is metered and measurement yields', () => {
+  /** A stream of `length` spaces, deflated: tiny on disk, the cap when inflated. */
+  const spaces = (length: number): Buffer => deflateSync(Buffer.alloc(length, 0x20), { level: 9 })
+
+  it('finishes quickly on pages whose /Contents arrays rotate through cap-sized streams', async () => {
+    const doc = await PDFDocument.create()
+    const image = await doc.embedJpg(await flat(100, 100))
+    const z = spaces(MAX_CONTENT_BYTES - 16)
+    const streams = Array.from({ length: 5 }, () =>
+      doc.context.register(doc.context.stream(z, { Filter: 'FlateDecode' })),
+    )
+    for (let i = 0; i < 400; i += 1) {
+      const page = doc.addPage([612, 792])
+      // the second entry is not a stream: the array is refused after its first stream inflated
+      page.node.set(PDFName.of('Contents'), doc.context.obj([streams[i % 5] as PDFRef, 0]))
+      page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: image.ref } }))
+    }
+    const reloaded = await PDFDocument.load(await doc.save())
+    const found = findImages(reloaded)
+    const started = Date.now()
+    const out = await measurePlacements(reloaded, found)
+    expect(Date.now() - started).toBeLessThan(3000)
+    expect(out.get(found[0]?.ref.tag ?? '')?.placement).toBe('assumed-full-page')
+  })
+
+  /** Many pages sharing one stream of operators, so a full measurement takes seconds. */
+  async function longDocument(): Promise<Uint8Array> {
+    const doc = await PDFDocument.create()
+    const image = await doc.embedJpg(await flat(100, 100))
+    const content = doc.context.register(
+      doc.context.stream(deflateSync(Buffer.from('q Q\n'.repeat(1 << 20))), {
+        Filter: 'FlateDecode',
+      }),
+    )
+    for (let i = 0; i < 60; i += 1) {
+      const page = doc.addPage([612, 792])
+      page.node.set(PDFName.of('Contents'), content)
+      page.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Im0: image.ref } }))
+    }
+    return doc.save()
+  }
+
+  it('lets a timer-based signal fire in the middle of a long measurement', async () => {
+    const reloaded = await PDFDocument.load(await longDocument())
+    const started = Date.now()
+    await expect(
+      measurePlacements(reloaded, findImages(reloaded), { signal: AbortSignal.timeout(50) }),
+    ).rejects.toThrow()
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+
+  it('returns ABORTED from the adapter when --timeout fires during measurement', async () => {
+    const started = Date.now()
+    const result = await pdfAdapter.slim(await longDocument(), {
+      plan: 'balanced',
+      signal: AbortSignal.timeout(50),
+    })
+    expect(result.outcome.ok).toBe(false)
+    if (!result.outcome.ok) expect(result.outcome.reason).toBe('ABORTED')
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+})
+
+describe('measurePlacements — forms nested past the depth cap poison the page', () => {
+  it('never leaves an image drawn only beyond the cap measured at a higher ppi', async () => {
+    const r = await placements({ a: 1200 }, ({ ref, form, doc }) => {
+      let inner = form('q 576 0 0 576 0 0 cm /Im0 Do Q', {
+        Resources: { XObject: { Im0: ref('a') } },
+      })
+      for (let i = 1; i < 9; i += 1) {
+        inner = form('/F Do', { Resources: { XObject: { F: inner } } })
+      }
+      void doc
+      return [
+        { content: 'q 144 0 0 144 0 0 cm /Im0 Do Q', images: { Im0: ref('a') } }, // 600 ppi
+        { content: '/F Do', forms: { F: inner } }, // 8 in wide, through 9 nested forms: 150 ppi
+      ]
+    })
+    expect(r.a?.placement).toBe('assumed-full-page')
+    expect(r.a?.ppi).toBeLessThanOrEqual(150)
+  })
+})
+
+describe('measurePlacements — names with escapes', () => {
+  it('makes a page unreadable for a megabyte of #41 escapes, quickly', async () => {
+    const huge = `/${'#41'.repeat(1 << 20)}`
+    const started = Date.now()
+    const r = await placements({ a: 600 }, ({ ref }) => [
+      { content: `q 144 0 0 144 0 0 cm ${huge} Do /Im0 Do Q`, images: { Im0: ref('a') } },
+    ])
+    expect(Date.now() - started).toBeLessThan(2000)
+    expect(r.a?.placement).toBe('assumed-full-page')
+  })
+})
+
+function contentsWithNull(doc: PDFDocument): PDFArray {
+  const array = PDFArray.withContext(doc.context)
+  array.push(doc.context.register(doc.context.stream(DRAW)))
+  array.push(PDFNull)
+  return array
+}
+
+describe('measurePlacements — null decode parameters', () => {
+  it('reads a content stream with /DecodeParms null or [null] as having none', async () => {
+    for (const parms of ['null', '[null]']) {
+      const r = await placements({ a: 600 }, ({ ref, doc }) => {
+        const content = doc.context.register(doc.context.stream(Buffer.from(DRAW), {}))
+        const stream = doc.context.lookup(content) as PDFRawStream
+        const value = PDFArray.withContext(doc.context)
+        value.push(PDFNull)
+        stream.dict.set(PDFName.of('DecodeParms'), parms === 'null' ? PDFNull : value)
+        return [{ content: '', contentRef: content, images: { Im0: ref('a') } }]
+      })
+      expect(r.a, parms).toEqual({ ppi: 300, placement: 'measured' })
+    }
+  })
+
+  it('skips null entries of a /Contents array', async () => {
+    const r = await placements({ a: 600 }, ({ ref, doc }) => [
+      {
+        content: '',
+        contentRef: doc.context.register(contentsWithNull(doc)),
+        images: { Im0: ref('a') },
+      },
+    ])
+    expect(r.a).toEqual({ ppi: 300, placement: 'measured' })
   })
 })

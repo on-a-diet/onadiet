@@ -7,10 +7,17 @@
  * anything. Malformed input throws a {@link ContentStreamError}; callers treat that as "could not read".
  */
 
-/** A name operand (`/Im0`), decoded from its `#xx` escapes. */
+/**
+ * A name operand (`/Im0`), decoded from its `#xx` escapes. A name past {@link MAX_NAME_LENGTH} decoded bytes
+ * is invalid: it is flagged `tooLong` and carries no usable `name`.
+ */
 export interface NameOperand {
   readonly name: string
+  readonly tooLong?: true
 }
+
+/** The PDF limit on a name's length in bytes, counting each `#xx` escape as one byte. */
+export const MAX_NAME_LENGTH = 127
 
 /** One operand: a number, a name, or `null` for anything else (strings, arrays, dictionaries, booleans). */
 export type Operand = number | NameOperand | null
@@ -120,14 +127,17 @@ export function* scanOperators(bytes: Uint8Array): Generator<ScannedOperator> {
     const start = pos
     while (pos < end && isRegular(bytes[pos] as number)) pos += 1
     let name = ''
+    let length = 0
     for (let i = start; i < pos; i += 1) {
       const byte = bytes[i] as number
       const hi = byte === 35 ? hexValue(bytes[i + 1]) : -1
       const lo = byte === 35 ? hexValue(bytes[i + 2]) : -1
+      length += 1
+      if (length > MAX_NAME_LENGTH) return { name: '', tooLong: true } // nothing more is built
       if (hi >= 0 && lo >= 0) {
         name += String.fromCharCode(hi * 16 + lo)
         i += 2
-      } else if (name.length <= MAX_KEYWORD * 4) {
+      } else {
         name += String.fromCharCode(byte)
       }
     }
