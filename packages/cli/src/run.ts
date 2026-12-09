@@ -4,7 +4,7 @@
  * supplies {@link nodePorts}. The exit codes are the ones listed in docs/guide/cli.md.
  */
 import { availableParallelism } from 'node:os'
-import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import { extname, join, resolve, sep } from 'node:path'
 import {
   DIET_PLANS,
   OnadietError,
@@ -24,6 +24,8 @@ import { imageAdapter, sniffImageFormat, extensionFor } from '@onadiet/image'
 import { svgAdapter } from '@onadiet/svg'
 import { completionScript } from './completion'
 import { parseArgs, type Options, type RunCommand } from './args'
+import { BUDGET_LABEL, defaultFilePath, defaultFolderPath, inFolderPath } from './names'
+import { resolveOutput, wouldDo, type OutputRequest } from './output'
 import type { CliPorts } from './ports'
 import { runFolder, listFiles, type DecideFile, type FolderOptions } from './folder'
 import {
@@ -34,6 +36,7 @@ import {
   formatFolderCheck,
   formatFolderWeigh,
   formatSlim,
+  type Destination,
   formatWeigh,
 } from './format'
 
@@ -209,24 +212,57 @@ async function runCommand(
       output: formatSlim(file, result, null, { json: options.json, dryRun }),
     }
   }
-  if (dryRun || result.output === null) {
-    // plan never writes; a kept-original success has nothing to write.
+  if (result.output === null) {
+    // A kept-original success has nothing to write (and so nothing to name or ask about).
     return { code: 0, output: formatSlim(file, result, null, { json: options.json, dryRun }) }
   }
 
   // The output extension follows the ACTUAL output bytes — a format-switch (png → webp) changes it.
-  const outPath = outputPath(file, options.out, result.output)
-  // Never write over the original. String compare catches the obvious case; sameFile catches symlinks, a
-  // case-insensitive filesystem, and Unicode-normalization differences a string compare would miss.
-  if (resolve(outPath) === resolve(file) || (await ports.sameFile(file, outPath))) {
+  const ext = outputExtension(file, result.output)
+  const explicit = options.output !== undefined || options.out !== undefined
+  const planned =
+    options.output ??
+    (options.out !== undefined
+      ? inFolderPath(file, options.out, ext)
+      : defaultFilePath(file, options.plan, ext))
+  const outputRequest: OutputRequest = {
+    ports,
+    input: file,
+    path: planned,
+    folder: false,
+    explicit,
+    ifExists: options.ifExists,
+    canAsk: canAsk(ports, options),
+  }
+  if (dryRun) {
+    // plan never writes or asks: it shows the name a real run would use, and what it would do if it exists.
+    const destination: Destination = { path: planned, exists: await wouldDo(outputRequest) }
     return {
-      code: 4,
-      output: err(
-        'refusing to overwrite the original: onadiet never writes over its input (pick another --out)',
-        options.json,
-      ),
+      code: 0,
+      output: formatSlim(file, result, null, { json: options.json, dryRun, destination }),
     }
   }
+  // Never write over the original. String compare catches the obvious case; sameFile catches symlinks, a
+  // case-insensitive filesystem, and Unicode-normalization differences a string compare would miss.
+  if (await isInput(ports, file, planned)) return refuseOriginal(options.json)
+  const resolution = await resolveOutput(outputRequest)
+  if (resolution.kind === 'cancel') {
+    return {
+      code: 4,
+      output: err(`cancelled; nothing written (${planned} was kept)`, options.json),
+    }
+  }
+  if (resolution.kind === 'stop') {
+    return {
+      code: 4,
+      output: err(resolution.message, options.json, {
+        reason: 'OUTPUT_EXISTS',
+        output: resolution.path,
+      }),
+    }
+  }
+  const outPath = resolution.path
+  if (await isInput(ports, file, outPath)) return refuseOriginal(options.json)
   try {
     await ports.writeFileAtomic(outPath, result.output)
   } catch {
@@ -235,6 +271,25 @@ async function runCommand(
   return {
     code: 0,
     output: formatSlim(file, result, outPath, { json: options.json, dryRun: false }),
+  }
+}
+
+/** A person can answer a question: an interactive terminal and no `--json`. */
+function canAsk(ports: CliPorts, options: Options): boolean {
+  return ports.interactive && !options.json
+}
+
+async function isInput(ports: CliPorts, file: string, outPath: string): Promise<boolean> {
+  return resolve(outPath) === resolve(file) || (await ports.sameFile(file, outPath))
+}
+
+function refuseOriginal(json: boolean): RunResult {
+  return {
+    code: 4,
+    output: err(
+      'refusing to overwrite the original: onadiet never writes over its input (pick another -o or --out)',
+      json,
+    ),
   }
 }
 
@@ -266,16 +321,31 @@ async function runFolderMode(
     }
   }
 
+  // `-o` names one file, so on a folder it is a usage error that points at `--out`.
+  if (options.output !== undefined) {
+    return {
+      code: 3,
+      output: err('-o names one output file — a folder needs --out <dir>', options.json),
+    }
+  }
+
   const dryRun = command === 'plan'
-  // Default output is a SIBLING of the input, resolved first so `diet .` → "<cwd>.diet" (a real sibling),
-  // not the in-tree "..diet" a raw string concat would produce.
-  const outputDir = options.out ?? `${resolve(dir)}.diet`
+  // Default output is a SIBLING of the input that names the plan, resolved first so `diet .` names a real
+  // sibling, not an in-tree path. `--to-total` picks its plan after the name is settled, so it is named
+  // `total` instead.
+  const plannedDir =
+    options.out ??
+    defaultFolderPath(dir, options.toTotal !== undefined ? BUDGET_LABEL : options.plan)
+  let outputDir = plannedDir
   const inAbs = resolve(dir)
   const outAbs = resolve(outputDir)
   if (!dryRun) {
     // A pre-planted symlink at the output root would redirect every write outside the intended tree.
     if (await ports.isSymlink(outAbs)) {
-      return { code: 4, output: err(`--out must not be a symlink ("${outputDir}")`, options.json) }
+      return {
+        code: 4,
+        output: err(`the output folder must not be a symlink ("${outputDir}")`, options.json),
+      }
     }
     // The output tree must live OUTSIDE the input tree, or the walk would re-ingest its own output / clobber
     // originals. `sameFile` (dev+inode) catches a case-insensitive or Unicode-normalized alias a string
@@ -288,11 +358,45 @@ async function runFolderMode(
       return {
         code: 4,
         output: err(
-          `--out must be a separate folder outside the input ("${outputDir}")`,
+          `the output folder must be separate from the input, not inside it ("${outputDir}")`,
           options.json,
         ),
       }
     }
+  }
+
+  // An existing output folder: --out and --if-exists replace write into it, --if-exists rename takes the
+  // first free -N, a person is asked once (before any slimming), anyone else stops. A dry run never asks.
+  const folderRequest: OutputRequest = {
+    ports,
+    input: dir,
+    path: plannedDir,
+    folder: true,
+    explicit: options.out !== undefined,
+    ifExists: options.ifExists,
+    canAsk: canAsk(ports, options),
+  }
+  let destination: Destination | undefined
+  if (dryRun) {
+    destination = { path: plannedDir, exists: await wouldDo(folderRequest) }
+  } else {
+    const resolution = await resolveOutput(folderRequest)
+    if (resolution.kind === 'cancel') {
+      return {
+        code: 4,
+        output: err(`cancelled; nothing written (${plannedDir}/ was kept)`, options.json),
+      }
+    }
+    if (resolution.kind === 'stop') {
+      return {
+        code: 4,
+        output: err(resolution.message, options.json, {
+          reason: 'OUTPUT_EXISTS',
+          output: resolution.path,
+        }),
+      }
+    }
+    outputDir = resolution.path
   }
 
   // Shared runFolder config for this run (the plan/target vary; the walk + write config doesn't).
@@ -317,6 +421,7 @@ async function runFolderMode(
       ports,
       baseFolderOpts,
       dryRun,
+      destination,
       signal,
     )
   }
@@ -335,7 +440,11 @@ async function runFolderMode(
   // A file that could not be read, staged or written fails the run the same way; the report still lists all.
   return {
     code: aborted(signal) || manifest.totals.failed > 0 ? 2 : 0,
-    output: formatFolder(dir, outputDir, manifest, { json: options.json, dryRun }),
+    output: formatFolder(dir, outputDir, manifest, {
+      json: options.json,
+      dryRun,
+      ...(destination !== undefined ? { destination } : {}),
+    }),
   }
 }
 
@@ -433,8 +542,10 @@ async function runFolderBudget(
   ports: CliPorts,
   baseFolderOpts: Omit<FolderOptions, 'dryRun'>,
   dryRun: boolean,
+  destination: Destination | undefined,
   signal?: AbortSignal,
 ): Promise<RunResult> {
+  const dry = { dryRun, ...(destination !== undefined ? { destination } : {}) }
   let smallest: FolderManifest | undefined // the most-aggressive result so far (for an honest refusal)
   let winner: { plan: DietPlan; manifest: FolderManifest } | undefined
   // Defense-in-depth: the budget sweep must run the FULL per-plan search — the nominal-only fast path would
@@ -473,7 +584,7 @@ async function runFolderBudget(
           outputDir,
           budget,
           { kind: 'infeasible', manifest: smallest! },
-          { json: options.json, dryRun },
+          { json: options.json, ...dry },
         ),
       }
     }
@@ -507,7 +618,7 @@ async function runFolderBudget(
           outputDir,
           budget,
           { kind: 'overran', plan: winner.plan, manifest },
-          { json: options.json, dryRun },
+          { json: options.json, ...dry },
         ),
       }
     }
@@ -518,7 +629,7 @@ async function runFolderBudget(
         outputDir,
         budget,
         { kind: 'fit', plan: winner.plan, manifest },
-        { json: options.json, dryRun },
+        { json: options.json, ...dry },
       ),
     }
   } catch (error) {
@@ -591,17 +702,11 @@ function selectAdapter(bytes: Uint8Array): FormatAdapter | null {
   return null
 }
 
-/**
- * Default output: `report.diet.pdf` next to the input; with `--out <dir>`, the original name in that dir.
- * The extension follows the produced bytes — for an image that switched format (e.g. png → webp), it's the
- * new format's extension so the file is named honestly.
- */
-function outputPath(file: string, outDir: string | undefined, output: Uint8Array): string {
+/** The output's extension: it follows the produced bytes — for an image that switched format (e.g. png →
+ * webp) it is the new format's extension, so the file is named honestly. */
+function outputExtension(file: string, output: Uint8Array): string {
   const outFormat = sniffImageFormat(output)
-  const ext = outFormat ? `.${extensionFor(outFormat)}` : extname(file)
-  const base = basename(file, extname(file))
-  if (outDir !== undefined) return join(outDir, `${base}${ext}`)
-  return join(dirname(file), `${base}.diet${ext}`)
+  return outFormat ? `.${extensionFor(outFormat)}` : extname(file)
 }
 
 /** Map an engine error code to a process exit code (exported for a deterministic exit-code test). */
@@ -627,6 +732,8 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function err(message: string, json: boolean): string {
-  return json ? `${JSON.stringify({ ok: false, error: message })}\n` : `diet: ${message}\n`
+function err(message: string, json: boolean, extra: Record<string, string> = {}): string {
+  return json
+    ? `${JSON.stringify({ ok: false, ...(extra.reason !== undefined ? { reason: extra.reason } : {}), error: message, ...(extra.output !== undefined ? { output: extra.output } : {}) })}\n`
+    : `diet: ${message}\n`
 }

@@ -18,6 +18,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
 import { dirname, join } from 'node:path'
 
 /** One entry from a directory listing — enough for the walk to recurse, skip symlinks, and enqueue only
@@ -30,7 +31,23 @@ export interface DirEntry {
   readonly isFile: boolean
 }
 
+/** What the existence check needs to know about a path: what it is, how big, and when it last changed. */
+export interface PathStat {
+  readonly isDirectory: boolean
+  readonly size: number
+  /** Last modification time, milliseconds since the epoch. */
+  readonly mtimeMs: number
+}
+
 export interface CliPorts {
+  /** True iff a person can answer a question: standard input and standard error are both terminals. (`run`
+   * also requires `--json` to be off before it asks.) */
+  readonly interactive: boolean
+  /** Ask one question on standard error and resolve with the typed line, or `null` on end of input or
+   * Ctrl-C. The question may span lines; it is printed as given. */
+  ask(question: string): Promise<string | null>
+  /** Stat `path` (following symlinks), or `null` when nothing exists there. */
+  stat(path: string): Promise<PathStat | null>
   readFile(path: string): Promise<Uint8Array>
   /** Write `bytes` to `path` atomically (temp file + rename). */
   writeFileAtomic(path: string, bytes: Uint8Array): Promise<void>
@@ -59,7 +76,35 @@ export interface CliPorts {
   removeTemp(tempPath: string): Promise<void>
 }
 
+/** Ask one question with readline: the question goes to standard error so standard output stays clean for
+ * the receipt. Resolves `null` when input ends or the person presses Ctrl-C. */
+function askOnTerminal(question: string): Promise<string | null> {
+  return new Promise((resolveAnswer) => {
+    const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: true })
+    let answered = false
+    rl.on('close', () => {
+      if (!answered) resolveAnswer(null)
+    })
+    rl.on('SIGINT', () => rl.close())
+    rl.question(question, (line) => {
+      answered = true
+      rl.close()
+      resolveAnswer(line)
+    })
+  })
+}
+
 export const nodePorts: CliPorts = {
+  interactive: process.stdin.isTTY === true && process.stderr.isTTY === true,
+  ask: askOnTerminal,
+  async stat(path) {
+    try {
+      const s = await stat(path)
+      return { isDirectory: s.isDirectory(), size: s.size, mtimeMs: s.mtimeMs }
+    } catch {
+      return null
+    }
+  },
   async readFile(path) {
     return read(path)
   },
@@ -127,3 +172,7 @@ export const nodePorts: CliPorts = {
     await rm(tempPath, { force: true }).catch(() => {})
   },
 }
+
+/** The ports folder walking needs: everything except the question and the existence check, which only `run`
+ * uses. */
+export type FolderPorts = Omit<CliPorts, 'interactive' | 'ask' | 'stat'>

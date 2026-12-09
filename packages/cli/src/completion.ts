@@ -117,6 +117,8 @@ function bashValueCase(flag: FlagSpec): string[] {
       return [`    (${pattern}) _diet_words '${flag.value.values.join(' ')}'; return 0 ;;`]
     case 'dir':
       return [`    (${pattern}) _diet_dirs; return 0 ;;`]
+    case 'file':
+      return [`    (${pattern}) _diet_files; return 0 ;;`]
     default:
       // A size, a number or a glob list is typed free-hand: offer nothing.
       return [`    (${pattern}) return 0 ;;`]
@@ -213,6 +215,8 @@ function zshValueSpec(value: FlagValue): string {
       return ':globs, comma separated: '
     case 'dir':
       return ':directory:_files -/'
+    case 'file':
+      return ':file:_files'
     case 'enum':
       return `:value:(${value.values.join(' ')})`
   }

@@ -28,6 +28,10 @@ export const FORMAT_VALUES: readonly FormatRequest[] = [
   'avif',
 ]
 
+/** The accepted values of `--if-exists`: what to do when the default output already exists. */
+export const IF_EXISTS_VALUES = ['replace', 'rename', 'stop'] as const
+export type IfExists = (typeof IF_EXISTS_VALUES)[number]
+
 /** What follows a flag on the command line. */
 export type FlagValue =
   | { readonly kind: 'none' }
@@ -40,6 +44,8 @@ export type FlagValue =
   | { readonly kind: 'enum'; readonly values: readonly string[] }
   /** A directory path. */
   | { readonly kind: 'dir' }
+  /** A file path. */
+  | { readonly kind: 'file' }
   /** Comma-separated glob patterns; nothing to complete. */
   | { readonly kind: 'globs' }
 
@@ -149,10 +155,22 @@ export const FLAGS: readonly FlagSpec[] = [
     verbs: SLIM_PLAN,
   },
   {
+    names: ['--output', '-o'],
+    value: { kind: 'file' },
+    description: 'File to write the slimmed output to (one file only)',
+    verbs: SLIM_PLAN,
+  },
+  {
     names: ['--out'],
     value: { kind: 'dir' },
     description: 'Directory to write the slimmed output to',
-    verbs: ['slim'],
+    verbs: SLIM_PLAN,
+  },
+  {
+    names: ['--if-exists'],
+    value: { kind: 'enum', values: IF_EXISTS_VALUES },
+    description: 'If the output exists: replace it, rename the new one, or stop',
+    verbs: SLIM_PLAN,
   },
   {
     names: ['--format'],

@@ -4,7 +4,14 @@
  */
 import { DIET_PLANS, OnadietError, parseSize, resolvePlan } from '@onadiet/core'
 import type { DietPlan, FormatRequest } from '@onadiet/core'
-import { FORMAT_VALUES, SHELLS, VERB_COMMANDS, type Shell } from './spec'
+import {
+  FORMAT_VALUES,
+  IF_EXISTS_VALUES,
+  SHELLS,
+  VERB_COMMANDS,
+  type IfExists,
+  type Shell,
+} from './spec'
 
 /** The verbs that operate on a file (the bare path defaults to `slim`). */
 export type RunCommand = 'slim' | 'weigh' | 'plan' | 'check'
@@ -31,8 +38,14 @@ export interface Options {
   /** Fixed-quality fast path (`--fast`): encode once at the plan's nominal quality, skip the size search.
    * Mutually exclusive with a byte target. */
   readonly fast?: boolean
-  /** Output directory (`--out`); default writes `<name>.diet.<ext>` (file) or `<dir>.diet/` (folder). */
+  /** Output directory (`--out`); default writes `<name>-<plan>-diet.<ext>` (file) or `<dir>-<plan>-diet/`
+   * (folder). A destination the user named, so an existing file there is replaced without asking. */
   readonly out?: string
+  /** Output file (`-o` / `--output`), single file only; named exactly, so an existing file is replaced. */
+  readonly output?: string
+  /** What to do when the DEFAULT output already exists (`--if-exists`). Unset = ask when a person can
+   * answer, otherwise stop. */
+  readonly ifExists?: IfExists
   /** Output format for images (`--format`): keep|auto|jpeg|png|webp|avif. Ignored for PDFs. */
   readonly format?: FormatRequest
   /** Folder mode: only slim files matching these globs (`--include`). Empty = all. */
@@ -77,6 +90,8 @@ export function parseArgs(argv: readonly string[]): Parsed {
   let maxInputBytes: number | undefined
   let timeoutMs: number | undefined
   let out: string | undefined
+  let output: string | undefined
+  let ifExists: IfExists | undefined
   let format: FormatRequest | undefined
   const include: string[] = []
   const exclude: string[] = []
@@ -159,6 +174,17 @@ export function parseArgs(argv: readonly string[]): Parsed {
       if (value === undefined || value.startsWith('-'))
         return usageError('--out needs a directory.')
       out = value
+    } else if (arg === '--output' || arg === '-o') {
+      const value = argv[++i]
+      if (value === undefined || value === '' || value.startsWith('-'))
+        return usageError(`${arg} needs a file name.`)
+      output = value
+    } else if (arg === '--if-exists') {
+      const value = argv[++i]
+      if (value === undefined || !isIfExists(value)) {
+        return usageError(`--if-exists must be one of: ${IF_EXISTS_VALUES.join(', ')}.`)
+      }
+      ifExists = value
     } else if (arg === '--format') {
       const value = argv[++i]
       if (value === undefined || !isFormat(value)) {
@@ -212,6 +238,10 @@ export function parseArgs(argv: readonly string[]): Parsed {
       '--to-total chooses the plan to fit the budget — drop --plan (or use --to-each)',
     )
   }
+  // -o names the one output file and --out a folder to put it in: giving both is ambiguous.
+  if (output !== undefined && out !== undefined) {
+    return usageError('use -o <file> OR --out <dir>, not both')
+  }
   // --fast means "don't search for a size", so it's contradictory with any byte target.
   if (fast && (targetBytes !== undefined || toEach !== undefined || toTotal !== undefined)) {
     return usageError(
@@ -233,6 +263,8 @@ export function parseArgs(argv: readonly string[]): Parsed {
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(fast ? { fast: true } : {}),
     ...(out !== undefined ? { out } : {}),
+    ...(output !== undefined ? { output } : {}),
+    ...(ifExists !== undefined ? { ifExists } : {}),
     ...(format !== undefined ? { format } : {}),
     ...(include.length > 0 ? { include } : {}),
     ...(exclude.length > 0 ? { exclude } : {}),
@@ -257,6 +289,10 @@ function isPlan(value: string): value is DietPlan {
 
 function isFormat(value: string): value is FormatRequest {
   return (FORMAT_VALUES as readonly string[]).includes(value)
+}
+
+function isIfExists(value: string): value is IfExists {
+  return (IF_EXISTS_VALUES as readonly string[]).includes(value)
 }
 
 function usageError(message: string): Parsed {
