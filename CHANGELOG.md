@@ -11,6 +11,15 @@ frozen history up to 0.1.1; new entries go here.
 ### Changed
 
 - Releases are now published from a pushed version tag, with npm provenance.
+- **`onadiet`:** `diet plan --json` reports `"action": "plan"` on kept and failed outcomes; it used to say `"slim"`.
+- **`onadiet`, `@onadiet/image`:** receipt wording changed: the refusal to overwrite the original now says why and
+  suggests another `--out`, and the animated-image and `cleanse` messages no longer name a release.
+- **`onadiet`:** `--to-total` now applies the gentlest plan that fits, so it may apply `lowcarb` where it used to apply
+  `balanced`.
+- **`@onadiet/svg`, `@onadiet/image`:** library callers now get typed failures for invalid requests.
+  `svgAdapter.slim` returns an `UNKNOWN_PLAN` failure instead of throwing, and both adapters return `INVALID_SIZE` for an
+  invalid byte target (the image adapter also for an invalid floor), where the image adapter used to say
+  `UNSUPPORTED_INPUT` and the SVG adapter `TARGET_INFEASIBLE`.
 - **`@onadiet/image`, `@onadiet/pdf`, `onadiet`:** sharp 0.35 tunes lossy AVIF with a different metric, so a few
   results move. Measured on the repository's image corpus with the corpus test's own SSIM: the sample photo under
   `keto` is now a 38 KB AVIF at SSIM 0.803 (about 91% smaller) where it was a 49 KB WebP at 0.814 (about 88%);
@@ -24,13 +33,6 @@ frozen history up to 0.1.1; new entries go here.
 - **`@onadiet/pdf`, `onadiet`:** JPEG images whose filter is written as a one-element array, `/Filter [ /DCTDecode ]`,
   are now slimmed instead of skipped; images with real decode parameters are still left untouched. A kept-original
   receipt now says why.
-- **`onadiet`:** `diet plan --json` reports `"action": "plan"` on every outcome; a dry run used to say `"slim"`.
-- **`onadiet`, `@onadiet/image`:** messages no longer name a release; the refusal to overwrite the original now says
-  why and suggests another `--out`.
-- **`onadiet`:** `--to-total` applies the gentlest plan that fits, as documented, instead of `balanced` when the
-  stricter `lowcarb` already fit the budget.
-- **`@onadiet/svg`, `@onadiet/image`:** an invalid request is reported as a typed failure in every format
-  (`UNKNOWN_PLAN`, `INVALID_SIZE`) instead of throwing or a misleading error; only direct library callers see this.
 
 ### Security
 

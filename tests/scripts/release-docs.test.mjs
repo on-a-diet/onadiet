@@ -17,8 +17,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
 /**
  * Every file that describes the release to a human or to CI. Each must exist: a listed file that is missing
- * fails the test below instead of being skipped. Add a project's own release docs here (a contributing guide,
- * a roadmap) and they are held to the same rules.
+ * fails the test below instead of being skipped. Add any other release-facing doc here (a contributing guide, a
+ * roadmap) and it is held to the same rules.
  */
 const FILES = [
   'RELEASING.md',
