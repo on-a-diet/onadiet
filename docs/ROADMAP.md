@@ -594,3 +594,24 @@ so a future guard change can't corrupt the "which plan fits" verdict (defense in
   `--format auto`. **Fixed before merge** (review-gate HIGH): `SlimRequest.serialFormats` — the folder runner
   searches each file's formats serially (the file pool already fills the cores), so peak memory stays one
   raster per in-flight file exactly as before; the concurrent win is kept for the standalone/server slim.
+
+**First code scan (CodeQL default setup, on since 2026-12-09), and its review.** Six alerts on `main`, plus two
+findings of the review of the fix. Fixed in-phase, each with a test that a crafted input finishes in well under a
+second (the old code took seconds) and a differential run of a million random inputs showing valid input reads as
+before (a one-off check, not kept in the repository): `parseSize` in `@onadiet/core` matched a pattern with a whitespace run on both sides of the optional unit, so
+an invalid size padded with spaces took quadratic time (100,000 spaces, about 8 seconds), and now trims, then matches
+a pattern no two quantifiers can share; the SVG adapter found its root tag with one regex that restarted at every
+`<svg`, so a run of unclosed ones took quadratic time (200 KB, about 5 seconds; found by the review, not the scan),
+and now takes two linear scans. **Deferred:**
+
+- _minor_ · `scripts/site/html.mjs` (four alerts: a script-tag filter and multi-character sanitization). Site tooling,
+  run only on this repository's own pages and never published; fix each or dismiss it with its reason. → the next
+  site-tooling change.
+- _minor_ · `--include`/`--exclude` globs compile each `*` to `[^/]*`, so a pattern with many stars takes polynomial
+  time in the length of a path segment: `*a*a*a*a` took 129 ms on a 201-character name, 2.1 s on 401 and 31 s on 801.
+  The pattern is the user's own and a segment holds at most 255 bytes on common filesystems, so only an unusual
+  pattern of the user's own slows their own run. Match the stars without backtracking. → when the glob matcher next
+  changes.
+- _nit_ · `scripts/verify-published.mjs` builds the registry URL with `name.replace('/', '%2f')`, flagged as
+  incomplete sanitization. A package name holds at most one slash and the names come from the repository's own list,
+  so nothing reaches it; `replaceAll` would say so plainly. → the next release-script change.
