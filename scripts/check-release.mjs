@@ -51,11 +51,13 @@
  *   node scripts/check-release.mjs                 # offline checks only
  *   node scripts/check-release.mjs --environment   # also verify the GitHub `release` environment
  *   node scripts/check-release.mjs --tag v0.1.0    # also check that tag against the tree
+ *   node scripts/check-release.mjs --print-publishable-dirs   # one non-private package directory per line
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parse as parseYaml } from 'yaml'
+import { publishableDirs } from './audit-release.mjs'
 import { extractSection } from './changelog-section.mjs'
 
 export const ENVIRONMENT = 'release'
@@ -491,6 +493,14 @@ export function readManifests(root, problems = []) {
 }
 
 async function main(argv, root) {
+  // The one list of directories to pack: the non-private packages under packages/, the same set the
+  // package-list check treats as publishable. The pack step reads it from here rather than globbing, so a
+  // private workspace package (a test helper, an example) is never packed. Exit 1 on an empty list.
+  if (argv.length === 1 && argv[0] === '--print-publishable-dirs') {
+    const dirs = publishableDirs(root).sort()
+    for (const d of dirs) console.log(d)
+    return dirs.length === 0 ? 1 : 0
+  }
   const tagAt = argv.indexOf('--tag')
   const tag = tagAt === -1 ? undefined : argv[tagAt + 1]
   const tagValueAt = tagAt === -1 ? -1 : tagAt + 1

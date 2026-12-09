@@ -35,6 +35,7 @@ import {
   readManifests,
   repoSlugFrom,
 } from '../../scripts/check-release.mjs'
+import { publishableDirs } from '../../scripts/audit-release.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8')
@@ -272,6 +273,43 @@ describe('evaluateEnvironment — fails closed', () => {
       assert.match(evaluateEnvironment({ status, slug })[0], /refusing to\s+assume the gate exists/)
     }
     assert.match(evaluateEnvironment({ status: 200, slug, body: {} })[0], /NO required reviewers/)
+  })
+})
+
+describe('publishable directories — the pack step skips private packages', () => {
+  const tree = () => {
+    const root = mkdtempSync(join(tmpdir(), 'pubdirs-'))
+    const add = (dir, manifest) => {
+      mkdirSync(join(root, 'packages', dir), { recursive: true })
+      if (manifest)
+        writeFileSync(join(root, 'packages', dir, 'package.json'), JSON.stringify(manifest))
+    }
+    add('core', { name: '@s/core', version: '1.0.0' })
+    add('cli', { name: 'cli', version: '1.0.0' })
+    add('testkit', { name: '@s/testkit', version: '1.0.0', private: true })
+    add('stub') // a directory with no manifest
+    return root
+  }
+
+  test('a private package and a manifest-less directory are left out', () => {
+    const root = tree()
+    try {
+      assert.deepEqual(publishableDirs(root).sort(), ['packages/cli', 'packages/core'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('the command prints exactly the publishable directories of this tree, one per line', () => {
+    const r = spawnSync(
+      'node',
+      [join(ROOT, 'scripts/check-release.mjs'), '--print-publishable-dirs'],
+      {
+        encoding: 'utf8',
+      },
+    )
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(r.stdout.trim().split('\n'), publishableDirs(ROOT).sort())
   })
 })
 

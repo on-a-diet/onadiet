@@ -195,15 +195,17 @@ jobs:
           shopt -s nullglob # an unmatched glob would otherwise loop once on the literal string
           : "${PUBLISHED_PACKAGES:?PUBLISHED_PACKAGES must be set at the workflow level}"
           read -ra expected <<< "$PUBLISHED_PACKAGES"
-          pkgs=(packages/*/package.json)
+          # The directories come from the release script, which skips private packages, so a private workspace
+          # package is not packed. A failure of the script yields an empty list, and the count check refuses it.
+          mapfile -t pkgs < <(node scripts/check-release.mjs --print-publishable-dirs)
           if [ "${#pkgs[@]}" -ne "${#expected[@]}" ]; then
-            echo "::error::expected ${#expected[@]} package manifests (PUBLISHED_PACKAGES), matched ${#pkgs[@]} — refusing to release"
+            echo "::error::expected ${#expected[@]} publishable packages (PUBLISHED_PACKAGES), found ${#pkgs[@]} — refusing to release"
             exit 1
           fi
           dest="$RUNNER_TEMP/release-tarballs"
           mkdir -p "$dest"
-          for pkg in "${pkgs[@]}"; do
-            (cd "$(dirname "$pkg")" && pnpm pack --pack-destination "$dest")
+          for dir in "${pkgs[@]}"; do
+            (cd "$dir" && pnpm pack --pack-destination "$dest")
           done
           packed=("$dest"/*.tgz)
           if [ "${#packed[@]}" -ne "${#pkgs[@]}" ]; then
