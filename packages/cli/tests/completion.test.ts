@@ -1,0 +1,135 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { completionScript } from '../src/completion'
+import { parseArgs } from '../src/index'
+import { run } from '../src/run'
+import { FLAGS, SHELLS, VERB_COMMANDS } from '../src/spec'
+import type { CliPorts } from '../src/ports'
+
+const noPorts = {} as CliPorts
+
+function haveShell(path: string): boolean {
+  return existsSync(path)
+}
+
+const BASH = ['/bin/bash', '/usr/bin/bash', '/opt/homebrew/bin/bash'].find(haveShell)
+const ZSH = ['/bin/zsh', '/usr/bin/zsh'].find(haveShell)
+
+const dir = mkdtempSync(join(tmpdir(), 'diet-completion-'))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('diet completion (parse and run)', () => {
+  it('parses a shell, and rejects a missing, unknown or surplus one with the valid shells named', () => {
+    expect(parseArgs(['completion', 'zsh'])).toEqual({ kind: 'completion', shell: 'zsh' })
+    expect(parseArgs(['completion', 'bash'])).toEqual({ kind: 'completion', shell: 'bash' })
+    for (const argv of [['completion'], ['completion', 'fish']]) {
+      const parsed = parseArgs(argv)
+      expect(parsed).toMatchObject({ kind: 'usage-error' })
+      if (parsed.kind === 'usage-error') expect(parsed.message).toContain('zsh or bash')
+    }
+    expect(parseArgs(['completion', 'zsh', 'extra']).kind).toBe('usage-error')
+  })
+
+  it('a path spelled ./completion still slims', () => {
+    expect(parseArgs(['./completion'])).toMatchObject({ kind: 'run', command: 'slim' })
+  })
+
+  it('prints the script with exit 0, and exits 3 for a usage error', async () => {
+    const ok = await run(['completion', 'bash'], noPorts)
+    expect(ok.code).toBe(0)
+    expect(ok.output).toBe(completionScript('bash'))
+    const bad = await run(['completion'], noPorts)
+    expect(bad.code).toBe(3)
+    expect(bad.output).toContain('zsh or bash')
+  })
+})
+
+describe('generated scripts', () => {
+  it('are deterministic and mention every flag and verb', () => {
+    for (const shell of SHELLS) {
+      const script = completionScript(shell)
+      expect(completionScript(shell)).toBe(script)
+      for (const flag of FLAGS.flatMap((f) => f.names)) expect(script).toContain(flag)
+      for (const verb of VERB_COMMANDS) expect(script).toContain(verb)
+    }
+  })
+
+  it('zsh has the compdef header, an _arguments spec per flag name, and quotes the descriptions', () => {
+    const script = completionScript('zsh')
+    expect(script.startsWith('#compdef diet onadiet\n')).toBe(true)
+    expect(script).toContain('_arguments')
+    for (const flag of FLAGS) {
+      for (const name of flag.names) expect(script).toContain(`'${name}[${flag.description}]`)
+    }
+  })
+
+  it.skipIf(ZSH === undefined)('zsh script parses (zsh -n)', () => {
+    const file = join(dir, '_diet')
+    writeFileSync(file, completionScript('zsh'))
+    const result = spawnSync(ZSH!, ['-f', '-n', file], { encoding: 'utf8' })
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+  })
+
+  it.skipIf(BASH === undefined)('bash script parses (bash -n)', () => {
+    const file = join(dir, 'diet.bash')
+    writeFileSync(file, completionScript('bash'))
+    const result = spawnSync(BASH!, ['--norc', '-n', file], { encoding: 'utf8' })
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+  })
+})
+
+/** Run the generated bash completion for `words` (cursor on the last) in a clean shell; returns the replies. */
+function bashComplete(words: readonly string[], cwd: string = dir): string[] {
+  const file = join(dir, 'diet.bash')
+  writeFileSync(file, completionScript('bash'))
+  const array = words.map((w) => `'${w}'`).join(' ')
+  const driver = `source '${file}'; COMP_WORDS=(${array}); COMP_CWORD=${words.length - 1}; _diet; printf '%s\\n' "\${COMPREPLY[@]}"`
+  const result = spawnSync(BASH!, ['--norc', '-c', driver], { encoding: 'utf8', cwd })
+  expect(result.stderr).toBe('')
+  return result.stdout.split('\n').filter((line) => line !== '')
+}
+
+describe.skipIf(BASH === undefined)('bash completion, driven', () => {
+  it('completes verbs as the first word', () => {
+    expect(bashComplete(['diet', 'w'])).toEqual(['weigh'])
+    expect(bashComplete(['diet', 'c'])).toEqual(['check', 'checkup', 'completion'])
+  })
+
+  it('completes --plan and --format values', () => {
+    expect(bashComplete(['diet', '--plan', 'k'])).toEqual(['keto'])
+    expect(bashComplete(['diet', '--format', 'w'])).toEqual(['webp'])
+    expect(bashComplete(['diet', 'plan', 'a.pdf', '--plan', 'c'])).toEqual(['cleanse', 'crash'])
+  })
+
+  it('completes flags, narrowed to the verb', () => {
+    expect(bashComplete(['diet', '--to-e'])).toEqual(['--to-each'])
+    expect(bashComplete(['diet', 'check', '--max'])).toEqual(['--max', '--max-total'])
+    expect(bashComplete(['diet', 'weigh', '--out'])).toEqual([])
+    expect(bashComplete(['diet', 'check', '--ou'])).toEqual([])
+  })
+
+  it('leaves sizes free', () => {
+    mkdirSync(join(dir, 'sub'), { recursive: true })
+    writeFileSync(join(dir, 'sub', 'big.pdf'), '')
+    expect(bashComplete(['diet', '--to', 'b'], join(dir, 'sub'))).toEqual([])
+  })
+
+  it('completes paths for positionals and directories for --out', () => {
+    const work = join(dir, 'paths')
+    mkdirSync(join(work, 'photos'), { recursive: true })
+    writeFileSync(join(work, 'report.pdf'), '')
+    expect(bashComplete(['diet', 'weigh', 'r'], work)).toEqual(['report.pdf'])
+    expect(bashComplete(['diet', 'r'], work)).toEqual(['report.pdf'])
+    expect(bashComplete(['diet', '--out', 'p'], work)).toEqual(['photos'])
+  })
+
+  it('completes the shell after diet completion, and nothing after checkup', () => {
+    expect(bashComplete(['diet', 'completion', ''])).toEqual(['zsh', 'bash'])
+    expect(bashComplete(['diet', 'checkup', ''])).toEqual([])
+  })
+})
