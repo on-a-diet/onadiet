@@ -15,7 +15,11 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
-/** Every file that describes the release to a human or to CI. */
+/**
+ * Every file that describes the release to a human or to CI. Each must exist: a listed file that is missing
+ * fails the test below instead of being skipped. Add a project's own release docs here (a contributing guide,
+ * a roadmap) and they are held to the same rules.
+ */
 const FILES = [
   'RELEASING.md',
   '.github/workflows/release.yml',
@@ -23,7 +27,7 @@ const FILES = [
   '.changeset/README.md',
   'CONTRIBUTING.md',
   'docs/ROADMAP.md',
-].filter((f) => existsSync(join(ROOT, f)))
+]
 
 const FORBIDDEN = [
   // ── What the tag flow made false. ─────────────────────────────────────────────────────────────────────
@@ -108,6 +112,11 @@ const normalise = (text) =>
     .replace(/\s+/g, ' ')
 
 describe('release docs — no claims that are false about this pipeline', () => {
+  test('every listed doc exists', () => {
+    const missing = FILES.filter((f) => !existsSync(join(ROOT, f)))
+    assert.deepEqual(missing, [], `listed in FILES but not found: ${missing.join(', ')}`)
+  })
+
   for (const file of FILES) {
     test(file, () => {
       const raw = readFileSync(join(ROOT, file), 'utf8')
