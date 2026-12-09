@@ -5,7 +5,7 @@
 > runtime environment. Kept in sync **in the same change** as anything that adds, renames, or removes a
 > public export, config field, CLI flag, or error code.
 
-**Status:** on npm (`v0.2.0`) — early (`0.x`); the surface below is what is safe to depend on.
+**Status:** on npm (`v0.2.1`) — early (`0.x`); the surface below is what is safe to depend on.
 Stability markers below say what's safe to depend on:
 
 - **public** — stable, intended for consumers.

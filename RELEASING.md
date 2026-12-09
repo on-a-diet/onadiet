@@ -1,6 +1,7 @@
 # Releasing onadiet
 
-Status: no release has run through this pipeline yet; 0.1.0 and 0.1.1 were published by hand.
+Status: 0.2.0 (2026-12-09) was the first release through this pipeline, with a provenance attestation on every
+package; 0.1.0 and 0.1.1 were published by hand.
 
 How a new version of the five packages, `onadiet`, `@onadiet/core`, `@onadiet/image`, `@onadiet/pdf` and `@onadiet/svg`, reaches npm: a maintainer pushes a version
 tag, and an automated, tokenless, human-gated workflow publishes it. You never run `npm publish` by hand, except to
@@ -36,20 +37,22 @@ every family package it depends on or peers with. The workflow names its package
   `@onadiet/core`, `@onadiet/image`, `@onadiet/pdf` and `@onadiet/svg` release together at one version.
   `@onadiet/testkit` (`packages/testkit`) is private test support and is never published or versioned.
 - **0.1.0 and 0.1.1 were published by hand, without provenance.** A maintainer's own `npm publish` put both on npm, so
-  neither carries a build provenance attestation. The first release through this pipeline is the first version that
-  does.
+  neither carries a build provenance attestation. 0.2.0 was the first release through this pipeline and the first
+  version that does.
 - **The old release workflow never published.** It ran on every push to `main`, but its publish job was skipped every
   time, so no package was ever published by it. This pipeline replaces it.
 - **The git tags so far are per package** (`onadiet@0.1.1`, `@onadiet/core@0.1.1`, and so on). The pipeline's tag is
   one `v<version>` for the whole family, so the first release through it is `v0.1.2` or later.
 - **Every name already exists on npm**, so no name needs [bootstrapping](#bootstrapping-a-name) today. That section
   applies only to a package added later.
-- **The Trusted Publisher bindings have never been exercised by a release.** Nothing in CI can read a binding back, so
-  before the first tag, check each of the five names by eye with `npm trust list <package>`: it must show
+- **The Trusted Publisher bindings were first exercised by 0.2.0.** Nothing in CI can read a binding back, so before
+  each tag, check each of the five names by eye with `npm trust list <package>`: it must show
   `publish, stage publish`. If a name is unbound or lacks "Allow npm publish", the run publishes the packages it reaches
   first and then fails at that one, immutably.
-- **The Homebrew formula is bumped by hand today.** Nothing in this pipeline touches the tap; a sync from npm is added
-  after the first signed release.
+- **The Homebrew tap updates itself.** Nothing in this pipeline touches it: the tap's hourly updater
+  (`sync-formula.yml` in `on-a-diet/homebrew-tap`) opens a bump pull request for each new npm version that carries a
+  provenance attestation. The maintainer approves that pull request's CI run and then the pull request; a bot opened
+  it, so the maintainer's approval counts.
 
 ## Workspace dependency pins
 
@@ -70,25 +73,43 @@ and the tag goes on the commit that pull request makes on `main`.
    package ships, and its entry under `## [Unreleased]` in `CHANGELOG.md`.
 2. **On a `chore/release-<version>` branch, bump every version with one command:** `pnpm version:packages`. It runs
    `changeset version`, which moves every `packages/*/package.json` together and deletes the changesets it consumed,
-   then refreshes the lockfile. Run `pnpm install` before running the gate on that branch: the new versions change
-   the workspace, and pnpm refuses to run a script until the install matches.
+   then refreshes the lockfile. Run `pnpm install` before anything else on that branch: the new versions change the
+   workspace, and pnpm refuses to run any script, the pre-commit hook included, until the install matches. Commit the
+   bump before running the full gate.
 3. **Cut the changelog section.** Rename `## [Unreleased]` to `## [<version>] — <YYYY-MM-DD>`, the version the
-   manifests now carry, and open a new, empty `## [Unreleased]` above it. The release notes are that section:
+   manifests now carry and the UTC date of the publish (fix the heading before the merge if the publish slips to a
+   later UTC day), and open a new, empty `## [Unreleased]` above it. The release notes are that section:
    `./scripts/changelog-section.mjs` quotes it, and the workflow refuses a tag whose version has no section or an empty
    one, before anything is published. Update every place the documents state the version.
-4. **Open the pull request, wait for green, and squash-merge it** once it is approved. A person opens it, so its CI
+4. **Check the branch, then open the pull request, wait for green, and squash-merge it** once it is approved. Before
+   opening it: `node scripts/check-release.mjs --tag v<version>` passes (and fails for a wrong tag, as a control),
+   `node scripts/changelog-section.mjs <version>` prints the section, and the five packed tarballs pass
+   `verify-tarballs --require-extra` with the private needles. A person opens it, so its CI
    runs without anyone approving the runs.
-5. **Tag the merge commit by SHA and push the tag**, once its CI run on `main` is green. An agent does this with the
+5. **Tag the merge commit by SHA and push the tag**, once its CI run on `main` is green: all three required checks,
+   `check (22)`, `check (24)` and `integration`, finished on that commit, not just "no pending checks". Read `main`'s
+   open code-scanning alerts first ([checklist](#security-checklist-before-the-tag)). An agent does this with the
    maintainer's credentials; the maintainer's one release step is the approval in step 6. A SHA, so that a pull request
    which lands after it cannot take the tag instead: `gh pr view <number> --json mergeCommit -q .mergeCommit.oid`
-   prints it, then `git fetch origin && git tag v<version> <sha> && git push origin v<version>`.
+   prints it, then `git fetch origin && git tag v<version> <sha> && git push origin v<version>`. The push prints
+   "Cannot create ref due to creations being restricted": that is the tag ruleset reporting the admin bypass, and the
+   tag is created. Confirm it with `git ls-remote --tags origin v<version>`.
 6. **Wait for `verify`, then approve `release`.** The first job checks the tag against the tree, re-runs the gate and
    the audit, packs the tarballs and leak-scans them. It needs no approval. The `publish` job then waits on the
    `release` environment: open the run, choose _Review deployments_, and approve `release`. What you approve is a
-   build that has already passed.
+   build that has already passed. `gh run list -R on-a-diet/onadiet --workflow release.yml --limit 1` finds the run,
+   and `gh api repos/on-a-diet/onadiet/actions/runs/<id>/pending_deployments` shows it waiting.
 7. `publish` checks the tarballs against their checksums, probes the registry, and publishes every package from those
    tarballs, tokenlessly, with a signed provenance attestation. A third job then reads the registry, and creates the
    GitHub Release with that changelog section as its notes.
+
+8. **Read the release back** once `github-release` has passed:
+   - `npm view <package>@<version> version dist.attestations.provenance.predicateType` and `dist-tags.latest`, for all
+     five packages;
+   - in an empty folder outside the repository, `npm install onadiet@<version> @onadiet/core@<version>`, then
+     `npm audit signatures` (0.2.0: 32 verified registry signatures, 10 verified attestations);
+   - `gh release view v<version>` against `node scripts/changelog-section.mjs <version>` (trailing blank lines aside);
+   - the tap's bump pull request for the new version, for the maintainer to approve.
 
 ```text
 Figure — a release (expected; the order and the permissions are those of release.yml)

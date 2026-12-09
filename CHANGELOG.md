@@ -8,6 +8,8 @@ frozen history up to 0.1.1; new entries go here.
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-09
+
 ### Security
 
 - **`@onadiet/pdf`, `onadiet`:** a crafted PDF whose page tree or form-field tree lists the same child many times
