@@ -321,6 +321,7 @@ describe('diet CLI — file commands', () => {
     const ports = fakePorts({ 'a.pdf': await imagePdf() })
     const res = await run(['a.pdf', '--out', '.', '--plan', 'crash'], ports)
     expect(res.code).toBe(4)
+    expect(res.output).toMatch(/never writes over its input/)
     expect(ports.written.size).toBe(0)
   })
 

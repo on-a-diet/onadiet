@@ -121,7 +121,7 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
     throwIfAborted(request.signal) // bail promptly if already cancelled, before any decode
     const meta = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).metadata()
     if ((meta.pages ?? 1) > 1) {
-      return fail('UNSUPPORTED_INPUT', 'Animated/multi-frame images are not supported in v0.2.')
+      return fail('UNSUPPORTED_INPUT', 'Animated/multi-frame images are not supported.')
     }
     const hasAlpha = meta.hasAlpha === true
 
@@ -140,20 +140,20 @@ async function slim(input: Uint8Array, request: SlimRequest): Promise<SlimResult
       return keptOriginal(input.length, spec.plan, 'already under target')
     }
 
-    // cleanse is lossless-only. v0.2 has no lossless re-optimization (oxipng/jpegtran) yet, so it makes no
-    // change — say so honestly rather than run an empty ladder and report a misleading "nothing beat it".
+    // cleanse is lossless-only. There is no lossless re-optimization for images (oxipng/jpegtran) yet, so it
+    // makes no change — say so honestly rather than run an empty ladder and report a misleading "nothing beat it".
     if (spec.plan === 'cleanse') {
       if (request.targetBytes !== undefined) {
         return fail(
           'TARGET_INFEASIBLE',
-          'cleanse is lossless and makes no changes in v0.2, so it can’t reach a byte target ' +
+          'cleanse is lossless and makes no changes to images yet, so it can’t reach a byte target ' +
             '(lossless re-optimization is deferred). Try --plan balanced/lowcarb/keto.',
         )
       }
       return keptOriginal(
         input.length,
         spec.plan,
-        'cleanse is lossless — no re-optimization in v0.2',
+        'cleanse is lossless — no lossless re-optimization for images yet',
       )
     }
 
