@@ -43,6 +43,8 @@ jobs:
       - run: pnpm run test:release
         env:
           LEAK_SCAN_EXTRA: ${{ secrets.LEAK_SCAN_EXTRA }}
+      - run: pnpm run test:site
+      - run: pnpm run check:site
       - run: node ./scripts/check-release.mjs --environment
         env:
           GITHUB_TOKEN: ${{ github.token }}

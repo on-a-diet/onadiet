@@ -19,14 +19,14 @@ Development needs Node 22.22.1 or newer (`.nvmrc` pins the 22 line) and `pnpm` (
 
 ```bash
 pnpm install
-pnpm run check   # lint · format:check · typecheck · test · test:release · check:release · build · smoke
+pnpm run check   # lint · format:check · typecheck · test · test:release · test:site · check:site · check:release · build · smoke
 ```
 
 ## The bar
 
-**A fresh clone passes `install → lint → format:check → typecheck → test → test:release → check:release → build → smoke` with no manual setup.** CI runs the same on every push/PR across Node 22 & 24. Nothing merges red.
+**A fresh clone passes `install → lint → format:check → typecheck → test → test:release → test:site → check:site → check:release → build → smoke` with no manual setup.** CI runs the same on every push/PR across Node 22 & 24. Nothing merges red.
 
-Individual scripts: `pnpm run lint` · `format` / `format:check` · `typecheck` · `test` · `test:release` · `check:release` · `build` · `smoke`.
+Individual scripts: `pnpm run lint` · `format` / `format:check` · `typecheck` · `test` · `test:release` · `test:site` · `check:site` · `check:release` · `build` · `smoke`.
 
 ## Layout
 
