@@ -50,7 +50,7 @@ frozen history up to 0.1.1; new entries go here.
   relied on the silent replace now exits `4` and must pass `-o <file>` to name the output or choose another `--out`.
   `diet` still never writes over its input.
 - **`onadiet` library (breaking for embedders below 1.0):** `CliPorts` gains required members `interactive`, `env`,
-  `ask` and `stat`, so a custom implementation passed to `run` must supply them (`nodePorts` does). `PathStat` is
+  `ask`, `stat` and `realPath`, so a custom implementation passed to `run` must supply them (`nodePorts` does). `PathStat` is
   exported.
 - **`onadiet`, `@onadiet/pdf`:** PDFs whose images were being taken below those resolutions now save less. On the
   repository's 9 MB test deck, `balanced` saves about 37% (was about 47%), `lowcarb` about 6% (was about 10%) and
@@ -63,6 +63,9 @@ frozen history up to 0.1.1; new entries go here.
 
 - **`onadiet`:** a folder run whose output folder contains the input (`diet pics --out .` with a `pics/pics/`
   folder present) wrote over the input's own files. It is now refused with exit `4`, like an output inside the input.
+- **`onadiet`:** the checks that keep an output away from the input now look where a path really leads, through
+  symlinked parent folders, so `--out link/out` with `link` pointing at the input is refused; and a folder whose name
+  merely starts with `..` (such as `..out`) is treated as the folder it is, not as a way out of the input.
 
 ## [0.2.1] — 2026-12-09
 

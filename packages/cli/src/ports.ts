@@ -13,13 +13,14 @@ import {
   mkdir,
   readdir,
   readFile as read,
+  realpath,
   rename,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 /** One entry from a directory listing — enough for the walk to recurse, skip symlinks, and enqueue only
  * regular files (a FIFO/device/socket would block or misbehave on read, so the walk must ignore it). */
@@ -62,6 +63,10 @@ export interface CliPorts {
   /** True iff `path` exists and is itself a symlink (lstat, no follow). Guards the output root against a
    * pre-planted symlink that would redirect writes outside the intended tree. */
   isSymlink(path: string): Promise<boolean>
+  /** Where `path` really is: its nearest existing ancestor resolved through symlinks, then the rest of the path
+   * as given. The input guards compare these as well as the typed paths, so a symlinked parent folder cannot
+   * place an output inside, or around, the input. */
+  realPath(path: string): Promise<string>
   /** List `path`'s immediate entries (names + kind). Used by the recursive folder walk. */
   readDir(path: string): Promise<readonly DirEntry[]>
   /** Create `path` and any missing parents (idempotent) — for the mirrored output tree. */
@@ -153,6 +158,20 @@ export const nodePorts: CliPorts = {
       return false // missing → not a symlink
     }
   },
+  async realPath(path) {
+    let head = resolve(path)
+    const tail: string[] = []
+    for (;;) {
+      try {
+        return join(await realpath(head), ...tail)
+      } catch {
+        const parent = dirname(head)
+        if (parent === head) return resolve(path) // nothing on the way exists
+        tail.unshift(basename(head))
+        head = parent
+      }
+    }
+  },
   async readDir(path) {
     const entries = await readdir(path, { withFileTypes: true })
     return entries.map((e) => ({
@@ -185,4 +204,4 @@ export const nodePorts: CliPorts = {
 
 /** The ports folder walking needs: everything except the question and the existence check, which only `run`
  * uses. */
-export type FolderPorts = Omit<CliPorts, 'interactive' | 'env' | 'ask' | 'stat'>
+export type FolderPorts = Omit<CliPorts, 'interactive' | 'env' | 'ask' | 'stat' | 'realPath'>

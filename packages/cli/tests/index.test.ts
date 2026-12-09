@@ -115,6 +115,7 @@ function fakePorts(
       return found.length
     },
     isSymlink: async (path) => symlinks.has(norm(path)),
+    realPath: async (path) => norm(path),
     readDir: async (path) => {
       if (opts.readDirFail?.includes(norm(path))) throw new Error(`EACCES: ${path}`)
       // Count directory walks; once past the threshold, the deferred TOCTOU files become visible.

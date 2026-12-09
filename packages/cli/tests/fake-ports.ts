@@ -72,6 +72,7 @@ export function fakeWorld(
       return found.length
     },
     isSymlink: async () => false,
+    realPath: async (path) => norm(path),
     readDir: async (path) => {
       const prefix = `${norm(path)}/`
       const dirs = new Set<string>()
