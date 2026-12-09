@@ -8,6 +8,8 @@ frozen history up to 0.1.1; new entries go here.
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-09
+
 ### Added
 
 - **`onadiet`, `@onadiet/pdf`:** scanned PDFs whose page images use an ICC-based RGB or gray colour space are now slimmed (CMYK is still left alone).
