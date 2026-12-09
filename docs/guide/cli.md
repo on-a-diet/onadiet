@@ -104,7 +104,11 @@ For tuning throughput on large folders, see the [performance guide](./performanc
 
 `diet completion zsh` and `diet completion bash` print a completion script to stdout (exit `0`). It completes the commands as the first word, the options for the command you are typing (zsh also shows a short description of each), the values of `--plan` and `--format`, and file and folder paths. Sizes such as `--to` are left for you to type. Nothing is installed for you and no dotfile is touched; you add one line yourself.
 
-zsh, for the current shell (put it in `~/.zshrc` after `compinit` to keep it):
+zsh, for the current shell (put both lines in `~/.zshrc` to keep them). Completion must be enabled first; macOS's default zsh setup does not enable it, and without it the `source` line prints a hint and exits 1:
+
+```bash
+autoload -Uz compinit && compinit
+```
 
 ```bash
 source <(diet completion zsh)
@@ -116,6 +120,8 @@ Or save it once as a completion file on your `fpath`, here a folder you create:
 mkdir -p ~/.zfunc
 diet completion zsh > ~/.zfunc/_diet
 ```
+
+A saved file does not follow upgrades: run the two lines above again after you upgrade diet, because new or changed options are not in the old file.
 
 That folder must be on `fpath` before `compinit` runs, so `~/.zshrc` needs these two lines in that order:
 

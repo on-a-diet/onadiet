@@ -157,8 +157,11 @@ ${arms}
 
 if [ "\${funcstack[1]}" = "_diet" ]; then
   _diet "$@"
-else
+elif (( $+functions[compdef] )); then
   compdef _diet diet onadiet
+else
+  print -u2 'diet completion: run "autoload -Uz compinit && compinit" first, then load this again'
+  return 1
 fi
 `
 }

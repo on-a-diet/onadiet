@@ -47,6 +47,35 @@ describe('diet completion (parse and run)', () => {
   })
 })
 
+/** Run a zsh snippet in `zsh -f` with a throwaway HOME, so no dotfile of the user is read. */
+function zshRun(snippet: string): { stdout: string; stderr: string; status: number | null } {
+  const home = mkdtempSync(join(dir, 'zhome-'))
+  const file = join(dir, '_diet')
+  writeFileSync(file, completionScript('zsh'))
+  const result = spawnSync(ZSH!, ['-f', '-c', snippet.replace('$SCRIPT', `'${file}'`)], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH ?? '', HOME: home, ZDOTDIR: home },
+  })
+  return { stdout: result.stdout, stderr: result.stderr, status: result.status }
+}
+
+describe.skipIf(ZSH === undefined)('zsh script, loaded', () => {
+  it('without compinit it says how to enable completion instead of failing on compdef', () => {
+    const result = zshRun('source $SCRIPT')
+    expect(result.stderr).toContain('autoload -Uz compinit && compinit')
+    expect(result.stderr).not.toContain('command not found')
+    expect(result.status).toBe(1)
+  })
+
+  it('with compinit it registers _diet for diet and onadiet (control)', () => {
+    const result = zshRun(
+      'autoload -Uz compinit && compinit -u -D && source $SCRIPT && print -r -- "$_comps[diet] $_comps[onadiet]"',
+    )
+    expect(result.stderr).toBe('')
+    expect(result.stdout.trim()).toBe('_diet _diet')
+  })
+})
+
 describe('generated scripts', () => {
   it('are deterministic and mention every flag and verb', () => {
     for (const shell of SHELLS) {

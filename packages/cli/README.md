@@ -120,7 +120,11 @@ Full walkthrough:
 
 ## Tab completion
 
-Load it for the current shell; add the same line to `~/.zshrc` or `~/.bashrc` to keep it.
+Load it for the current shell; add the same lines to `~/.zshrc` or `~/.bashrc` to keep them. zsh needs completion enabled first (macOS's default setup does not), or the `source` line prints a hint and exits 1.
+
+```bash
+autoload -Uz compinit && compinit
+```
 
 ```bash
 source <(diet completion zsh)
@@ -130,7 +134,7 @@ source <(diet completion zsh)
 eval "$(diet completion bash)"
 ```
 
-It completes the commands, the options for the command you are typing, `--plan` and `--format` values, and paths. The full guide, including a saved completion file for zsh, is in the [CLI guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/cli.md#tab-completion).
+It completes the commands, the options for the command you are typing, `--plan` and `--format` values, and paths. The full guide, including a saved completion file for zsh (save it again after you upgrade diet, since a saved file goes stale when options change), is in the [CLI guide](https://github.com/on-a-diet/onadiet/blob/main/docs/guide/cli.md#tab-completion).
 
 ## Options
 
