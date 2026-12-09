@@ -35,7 +35,7 @@ const ASK_FILE = 'Replace it, rename the new file, or cancel? [r/n/C] '
 const STOP_FILE_TAIL = 'Run diet at a terminal to choose, or pass -o <file> to name the output.'
 const existsLine = (name: string): RegExp =>
   new RegExp(
-    `^${name.replace(/[.]/g, '\\.')} already exists \\(\\d+(\\.\\d+)? [KM]?B, today \\d\\d:\\d\\d\\)\\.\\n`,
+    `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} already exists \\(\\d+(\\.\\d+)? [KM]?B, today \\d\\d:\\d\\d\\)\\.\\n`,
   )
 
 describe('default names carry the plan', () => {
