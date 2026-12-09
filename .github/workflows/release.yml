@@ -118,7 +118,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
 
       # Only a commit that is on `main` may be released: a tag on a feature branch, or on a commit a squash
@@ -165,8 +164,8 @@ jobs:
       # green before tagging. The private needles are not in these steps' environment, but that is not isolation:
       # every step of this job runs as the same user in the same checkout after the dependencies' code has run in
       # lint, test and build, and a step can change what a later step runs (a file in the checkout, `$GITHUB_PATH`,
-      # `$GITHUB_ENV`). A compromised dependency could read them in the scan below, as it could in CI, which hands
-      # them to `test:release`. They hold names, never credentials.
+      # `$GITHUB_ENV`; GitHub blocks `NODE_OPTIONS` there). A compromised dependency could read them in the scan
+      # below, as it could in CI, which hands them to `test:release`. They hold names, never credentials.
       - run: pnpm run lint
       - run: pnpm run format:check
       - run: pnpm run typecheck

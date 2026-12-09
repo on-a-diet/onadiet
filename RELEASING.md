@@ -20,6 +20,7 @@ every family package it depends on or peers with. The workflow names its package
 - [Security checklist before the tag](#security-checklist-before-the-tag)
 - [The version bump](#the-version-bump)
 - [What the automation does](#what-the-automation-does)
+- [Why the leak scan runs inside `verify`](#why-the-leak-scan-runs-inside-verify)
 - [A manual run](#a-manual-run)
 - [Why tokenless](#why-tokenless)
 - [One-time setup](#one-time-setup)
@@ -136,17 +137,18 @@ runs for you.
       `publish, stage publish`. Nothing in CI can read it.
 - [ ] **No package name is new.** A name that was never published must be [bootstrapped](#bootstrapping-a-name) first.
 - [ ] **Version tags can be created only by the maintainer.** A tag ruleset (Settings, Rules, Rulesets, target tags,
-      pattern `v*`) restricts creating, updating and deleting `v*` tags to the repository Admin role, the ruleset's only
-      bypass actor (bypass mode: always). Today only the maintainer holds Admin, and any admin can also edit the
-      ruleset, so the admin list is the boundary: review it before each release. The maintainer's identity pushes the
-      tag (by hand, or an agent with the maintainer's credentials), so no workflow needs a bypass. The workflow's
+      pattern `v*`) restricts creating, updating and deleting `v*` tags to the repository Admin role, the ruleset's
+      only bypass actor (bypass mode: always). Today only the maintainer holds Admin, and any admin can also edit the
+      ruleset, so the admin list is the boundary: review it before each release. The maintainer's identity pushes the tag (by hand, or an agent with the
+      maintainer's credentials), so no workflow needs a bypass. The workflow's
       "tagged commit is on `main`" check runs from the tagged commit's own copy of `release.yml`, so a tag on a branch
       whose workflow file was edited could skip it; the required reviewer on `release` is the gate that remains then,
       so read the commit the `verify` summary shows before approving.
 - [ ] **The repository settings still read back as set.** Read, never change, from the maintainer's shell:
       `gh api repos/on-a-diet/onadiet/actions/permissions --jq .sha_pinning_required`,
-      `gh api repos/on-a-diet/onadiet --jq '.security_and_analysis, .delete_branch_on_merge'` and
-      `gh api repos/on-a-diet/onadiet/private-vulnerability-reporting`.
+      `gh api repos/on-a-diet/onadiet --jq '.security_and_analysis, .delete_branch_on_merge'`,
+      `gh api repos/on-a-diet/onadiet/private-vulnerability-reporting` and
+      `gh api repos/on-a-diet/onadiet/environments/release --jq .can_admins_bypass`, which should be false.
 - [ ] **`LEAK_SCAN_EXTRA` is readable by write access.** As a repository secret it is available to a workflow that
       someone with write access dispatches on any branch, so the private names it holds are as private as the list of
       people who can push branches, and to any dependency code that runs in CI or in `verify`. Keep that list short, and do not put a credential in it: it holds names, never
@@ -216,8 +218,8 @@ change the tarballs it uploads, which is why the leak scan reads those very file
   without protection, so the check has to stop the run before `publish` starts.
 - **Re-runs the gates** (lint, format check, type check, tests, the release scripts' tests) against the exact commit
   being published. It does not repeat CI's slower jobs or its Node matrix: it builds on `.nvmrc`. The private needles
-  are not in those steps' environment, but that is not isolation: every step runs as the same user in the same checkout
-  after the dependencies' code has run, and could be changed by it. They hold names, never credentials.
+  are not in those steps' environment, but that is not isolation: every step runs as the same user in the same
+  checkout after the dependencies' code has run, and could be changed by it. They hold names, never credentials.
 - **Audits what ships** (`./scripts/audit-release.mjs --level=high`): an advisory at or above `high` that reaches a
   published package blocks. It is repeated here because it is the one gate whose verdict changes with no commit at all.
 - **Builds, smoke-tests, then packs the tarballs** with `pnpm pack` (which writes the exact versions of the family into
@@ -273,6 +275,18 @@ request: read the npm the last release published with (`npm view <package>@<vers
 from `npm view npm versions`, read its changelog, and edit the one line `npm install -g npm@<version>` in the
 `publish` job of `release.yml`. Keep it at or above 11.5.1. The release-workflow test fails on a range, a tag, or a
 version below that.
+
+## Why the leak scan runs inside `verify`
+
+The scan reads the packed tarballs, which exist only after the build, so it sits in `verify`, after the pack. The hard
+boundary in this pipeline is publishing power: `publish` runs no repository code and alone holds the OIDC token. The
+scan is not that boundary. It catches honest mistakes (a private name or an internal document id left in a comment or
+a sourcemap), and the needles are names, never credentials. Moving it to a job that installs nothing would not keep
+dependency code away from the build output it reads, or from CI's copy of the needles, so it would buy nothing. If
+that is ever revisited, change it here, in the template, so every project moves together.
+
+Where the scans run: none on a commit or a push. On each pull request, CI runs the committed-files check (a
+fraction of a second). At release, `verify` scans the committed files again and then the package contents.
 
 ## A manual run
 
@@ -354,8 +368,8 @@ Configured once, outside the repository; documented here so the pipeline can be 
   and administrators included.
 - A **tag ruleset** on `v*`: creating, updating and deleting a release tag is limited to the repository Admin role, the ruleset's only
   bypass actor (bypass mode: always). Today only the maintainer holds Admin, and any admin can also edit the ruleset,
-  so the admin list is the boundary: review it before each release. The maintainer's identity pushes the tag (by hand,
-  or an agent with the maintainer's credentials), so no bypass is needed for a workflow.
+  so the admin list is the boundary: review it before each release. The maintainer's identity pushes the tag (by hand, or an agent with the maintainer's credentials), so
+  no bypass is needed for a workflow.
 - A **repository secret `LEAK_SCAN_EXTRA`** (required for a release): extra patterns the release must never ship
   (private names), one regular expression per line, the same content as a gitignored `.leak-needles` file in the main
   checkout. The tarball scan always runs with `--require-extra` and stops when no pattern is supplied.
