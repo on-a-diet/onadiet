@@ -10,7 +10,7 @@ default, and it tells you exactly what it did._
 </div>
 
 > [!NOTE]
-> **On npm now (`v0.1.1`).** `diet` slims PDFs, images, SVGs, and folders end-to-end today (hit a target size,
+> **On npm now (`v0.2.0`).** `diet` slims PDFs, images, SVGs, and folders end-to-end today (hit a target size,
 > hold a quality floor, honest receipts), proven against real-file golden corpora. Install with
 > **`npm i -g onadiet`** (or `npx onadiet`); it is **early (`0.x`)**, so the API may still move. Also on
 > **Homebrew** (see Install).

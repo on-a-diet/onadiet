@@ -2,7 +2,7 @@
 
 `onadiet` puts your files on a diet — it shrinks PDFs, images, and whole folders to fit under a size limit, on your machine, with no uploads, safe by default, and with an honest before/after receipt. This guide takes you from install to the everyday commands.
 
-> **Status:** on npm (`v0.1.1`) — early (`0.x`), the API may still move.
+> **Status:** on npm (`v0.2.0`) — early (`0.x`), the API may still move.
 
 ## Table of contents
 
