@@ -46,15 +46,16 @@ The binary is **`diet`** (alias `onadiet`). Everything accepts `--json` for a st
 
 ### Commands
 
-| Command                                           | What it does                                                                                         |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `diet <file>`                                     | Slim a file (the default command) → `<name>.diet.<ext>`.                                             |
-| `diet <dir>`                                      | Slim a folder → `<dir>.diet/` (structure preserved).                                                 |
-| `diet weigh <file\|dir>`                          | Weigh-in: what it weighs and what's heavy. **No writes.**                                            |
-| `diet plan <file\|dir>`                           | Dry-run: the same computation as slim, but **writes nothing**.                                       |
-| `diet check <file\|dir> --max/--max-total <size>` | CI byte-budget gate — pass/fail with honest exit codes.                                              |
-| `diet checkup`                                    | Which local engines are available. _(Currently a static report — see [caveats](#behavior-caveats).)_ |
-| `diet --help`, `-h`                               | Usage.                                                                                               |
+| Command                                           | What it does                                                                                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `diet <file>`                                     | Slim a file (the default command) → `<name>.diet.<ext>`.                                                                                                           |
+| `diet <dir>`                                      | Slim a folder → `<dir>.diet/` (structure preserved).                                                                                                               |
+| `diet weigh <file\|dir>`                          | Weigh-in: what it weighs and what's heavy. **No writes.**                                                                                                          |
+| `diet plan <file\|dir>`                           | Dry-run: the same computation as slim, but **writes nothing**.                                                                                                     |
+| `diet check <file\|dir> --max/--max-total <size>` | CI byte-budget gate — pass/fail with honest exit codes.                                                                                                            |
+| `diet checkup`                                    | Which local engines are available. _(Currently a static report — see [caveats](#behavior-caveats).)_                                                               |
+| `diet completion <zsh\|bash>`                     | Print a tab-completion script to stdout (exit 0). No shell, or an unknown one, is a usage error (exit 3). A file named `completion` slims via `diet ./completion`. |
+| `diet --help`, `-h`                               | Usage.                                                                                                                                                             |
 
 > Dry-run is the **`plan`** verb — there is no `--dry-run` flag. There is currently no `--version` flag.
 
@@ -192,7 +193,7 @@ separate `@onadiet/core` install (the engine is bundled into `onadiet`). For emb
 
 - **`run(argv: readonly string[], ports: CliPorts): Promise<RunResult>`** — parse + dispatch + write; **always resolves** (never rejects). `RunResult` = `{ code: number; output: string }`.
 - **`nodePorts: CliPorts`** — the real Node fs implementation. Inject your own `CliPorts` to run hermetically.
-- **`parseArgs(argv): Parsed`** — the pure argv parser; `Parsed`, `Options`, `RunCommand`, `COMMANDS`, `Command`, `HELP` are exported too.
+- **`parseArgs(argv): Parsed`** — the pure argv parser; `Parsed` (including `{ kind: 'completion', shell }`), `Options`, `RunCommand`, `COMMANDS`, `Command` (both include `'completion'`, so an exhaustive `switch` over `Command` needs a case for it), `HELP` are exported too.
 
 ## Error codes
 

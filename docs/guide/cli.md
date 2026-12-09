@@ -10,6 +10,7 @@ The `diet` command puts your files on a diet — it slims PDFs, images, and whol
 - [Diet plans](#diet-plans)
 - [Targets](#targets)
 - [Options](#options)
+- [Tab completion](#tab-completion)
 - [Exit codes](#exit-codes)
 - [Safety](#safety)
 - [Examples](#examples)
@@ -30,13 +31,14 @@ Point `diet` at a file and it slims to a sensible default, writing a sibling `<n
 
 The bare `diet <path>` is the hero command; the sub-verbs cover everything around it.
 
-| Command             | On the scale            | What it does                                                                 |
-| ------------------- | ----------------------- | ---------------------------------------------------------------------------- |
-| `diet <path>`       | put it on a diet        | Slim a file or a folder (default plan: `balanced`).                          |
-| `diet weigh <path>` | step on the scale       | Analyze only — a file's breakdown, or a folder's size overview.              |
-| `diet plan <path>`  | the meal plan           | Dry-run — what it _would_ do, with no writes.                                |
-| `diet check <path>` | weigh-in                | CI gate: pass/fail a budget (`--max`, `--max-total`) with honest exit codes. |
-| `diet checkup`      | is the kitchen stocked? | Environment check — which engines/codecs are available.                      |
+| Command                       | On the scale            | What it does                                                                          |
+| ----------------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
+| `diet <path>`                 | put it on a diet        | Slim a file or a folder (default plan: `balanced`).                                   |
+| `diet weigh <path>`           | step on the scale       | Analyze only — a file's breakdown, or a folder's size overview.                       |
+| `diet plan <path>`            | the meal plan           | Dry-run — what it _would_ do, with no writes.                                         |
+| `diet check <path>`           | weigh-in                | CI gate: pass/fail a budget (`--max`, `--max-total`) with honest exit codes.          |
+| `diet checkup`                | is the kitchen stocked? | Environment check — which engines/codecs are available.                               |
+| `diet completion <zsh\|bash>` | the cheat sheet         | Print a tab-completion script for your shell (see [Tab completion](#tab-completion)). |
 
 ## Diet plans
 
@@ -97,6 +99,48 @@ The slim/analyze verbs share a common set of options. The highlights below cover
 - `--json` — emit a stable JSON object on stdout (logs stay on stderr).
 
 For tuning throughput on large folders, see the [performance guide](./performance.md).
+
+## Tab completion
+
+`diet completion zsh` and `diet completion bash` print a completion script to stdout (exit `0`). It completes the commands as the first word, the options for the command you are typing (zsh also shows a short description of each), the values of `--plan` and `--format`, and file and folder paths. Sizes such as `--to` are left for you to type. Nothing is installed for you and no dotfile is touched; you add one line yourself.
+
+zsh, for the current shell (put both lines in `~/.zshrc` to keep them). Completion must be enabled first; macOS's default zsh setup does not enable it, and without it the `source` line prints a hint and exits 1:
+
+```bash
+autoload -Uz compinit && compinit
+```
+
+```bash
+source <(diet completion zsh)
+```
+
+Or save it once as a completion file on your `fpath`, here a folder you create:
+
+```bash
+mkdir -p ~/.zfunc
+diet completion zsh > ~/.zfunc/_diet
+```
+
+A saved file does not follow upgrades: run the two lines above again after you upgrade diet, because new or changed options are not in the old file.
+
+That folder must be on `fpath` before `compinit` runs, so `~/.zshrc` needs these two lines in that order:
+
+```bash
+fpath=(~/.zfunc $fpath)
+autoload -Uz compinit && compinit
+```
+
+bash, for the current shell (put it in `~/.bashrc` to keep it):
+
+```bash
+eval "$(diet completion bash)"
+```
+
+`diet completion` with no shell, or a shell other than `zsh` or `bash`, is a usage error (exit `3`) that names the valid shells. The script also covers the `onadiet` alias.
+
+`completion` is a command word, like `weigh`: to slim a file or folder literally named `completion`, write the path (`diet ./completion`), which slims as usual.
+
+The scripts are generated from the same description of the commands and options that the argument parser is tested against, so they list exactly the options `diet` accepts. Completion knows an option only for the commands it applies to, and recognizes the command when it is the first word.
 
 ## Exit codes
 
