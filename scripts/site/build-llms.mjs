@@ -11,7 +11,7 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { pageInfo } from './html.mjs'
+import { pageInfo, publishedPages } from './html.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_ROOT = path.resolve(HERE, '../..')
@@ -78,7 +78,7 @@ export function buildLlms({ repoRoot = DEFAULT_ROOT, siteDir = path.join(repoRoo
   const guides = sorted(
     readdirSync(path.join(repoRoot, 'docs/guide')).filter((f) => f.endsWith('.md')),
   )
-  const pages = sorted(readdirSync(siteDir).filter((f) => f.endsWith('.html')))
+  const pages = sorted(publishedPages(readdirSync(siteDir)))
     .sort((a, b) => (a === 'index.html' ? -1 : b === 'index.html' ? 1 : 0))
     .map((f) => pageInfo(readFileSync(path.join(siteDir, f), 'utf8')))
 

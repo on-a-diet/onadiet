@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="robots" content="noindex" />
+    <title>Page not found — onadiet</title>
+    <meta name="description" content="This page does not exist on the onadiet site." />
+    <link rel="icon" type="image/png" href="/assets/favicon.png" />
+    <!-- Served for any unknown path, so every URL here is root-relative. -->
+    <script>
+      try {
+        var t = localStorage.getItem('onadiet-theme')
+        document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark')
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark')
+      }
+    </script>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="wrap bar">
+        <a class="brand" href="/" aria-label="onadiet home">
+          <span class="mark sm"><img src="/assets/onadiet-mark.png" alt="" /></span>
+          <span class="wm">on<b>a</b>diet</span>
+        </a>
+      </div>
+    </header>
+    <main id="top">
+      <section class="hero">
+        <div class="wrap">
+          <h1>This page is not on the menu.</h1>
+          <p class="lede">
+            There is nothing at this address. Try the <a href="/">home page</a>, the
+            <a href="/docs">docs</a>, or <a href="/why">why onadiet</a>.
+          </p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

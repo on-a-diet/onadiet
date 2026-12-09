@@ -3,7 +3,9 @@
 //
 // Usage: node scripts/site/check-site.mjs
 //
-// Scope: only the top-level site/*.html files are scanned (no subfolders). A page `x.html` must be
+// Scope: only the top-level site/*.html files are scanned (no subfolders). 404.html is not a published
+// page: it must exist (without it the host serves the home page, status 200, for any unknown path) and
+// carry a robots noindex meta tag; the per-page rules skip it. A page `x.html` must be
 // canonical at `${ORIGIN}/x` (the host redirects `/x.html` to `/x`); index.html at `${ORIGIN}/`.
 //
 // Known limits: HTML is scanned with the tag scanner in html.mjs (no DOM; see its header). It checks
@@ -14,7 +16,15 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL, URL } from 'node:url'
 import { buildLlms, DEFAULT_ROOT } from './build-llms.mjs'
-import { canonicals, jsonLdBlocks, markupTypes, metaValues, titles } from './html.mjs'
+import {
+  canonicals,
+  jsonLdBlocks,
+  markupTypes,
+  metaValues,
+  NOT_FOUND_PAGE,
+  publishedPages,
+  titles,
+} from './html.mjs'
 import { inspectPng } from './png.mjs'
 
 export const ORIGIN = 'https://onadiet.pages.dev'
@@ -49,9 +59,7 @@ export function checkSite({ repoRoot = DEFAULT_ROOT, siteDir = path.join(repoRoo
 
   let pages
   try {
-    pages = readdirSync(siteDir)
-      .filter((f) => f.endsWith('.html'))
-      .sort()
+    pages = publishedPages(readdirSync(siteDir)).sort()
   } catch (e) {
     return [`site: cannot list ${siteDir} (${e.code ?? e.message})`]
   }
@@ -66,6 +74,15 @@ export function checkSite({ repoRoot = DEFAULT_ROOT, siteDir = path.join(repoRoo
       if (canonical) canonicalSet.push(canonical)
     } catch (e) {
       problems.push(`${page}: could not be checked (${e.message})`)
+    }
+  }
+
+  // the not-found page: without it the host answers 200 with the home page for any unknown path
+  const notFound = read(path.join(siteDir, NOT_FOUND_PAGE))
+  if (notFound !== null) {
+    const robots = metaValues(notFound, 'robots')
+    if (!robots.some((v) => /\bnoindex\b/i.test(v))) {
+      problems.push(`${NOT_FOUND_PAGE}: no <meta name="robots" content="noindex">`)
     }
   }
 
