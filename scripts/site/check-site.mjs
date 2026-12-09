@@ -198,7 +198,9 @@ function checkHomeEntities(nodes, p) {
     if (!nonEmpty(site.name)) p('JSON-LD WebSite has no name')
     if (!nonEmpty(site.alternateName)) p('JSON-LD WebSite has no alternateName')
   }
-  const org = nodes.find((n) => hasType(n, 'Organization'))
+  // Prefer the Organization that carries sameAs: a nested stub (a publisher, say) may come first.
+  const orgs = nodes.filter((n) => hasType(n, 'Organization'))
+  const org = orgs.find((n) => n.sameAs !== undefined) ?? orgs[0]
   if (!org) return p('JSON-LD: the home page has no Organization')
   if (!nonEmpty(org.name)) p('JSON-LD Organization has no name')
   if (!nonEmpty(org.logo)) p('JSON-LD Organization has no logo')
@@ -244,7 +246,7 @@ function checkImage(page, v, siteDir, problems) {
   }
   let buf
   try {
-    if (statSync(file).size > MAX_PNG_BYTES) p(`og:image file ${rel} is larger than 5 MB`)
+    if (statSync(file).size > MAX_PNG_BYTES) return p(`og:image file ${rel} is larger than 5 MB`)
     buf = readFileSync(file)
   } catch (e) {
     return p(`og:image file ${rel} cannot be read (${e.code ?? e.message})`)

@@ -310,6 +310,22 @@ test('an Organization without sameAs is rejected', () => {
   )
 })
 
+test('a nested Organization stub before the real one is not mistaken for it', () => {
+  // A video's publisher is often a bare Organization; the check must judge the one that carries sameAs.
+  const stub =
+    '<script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoObject", ' +
+    '"name": "demo", "publisher": {"@type": "Organization", "name": "onadiet"}}</script>\n    '
+  const problems = mutated(
+    edit('index.html', (h) =>
+      h.replace(
+        '<script type="application/ld+json">',
+        stub + '<script type="application/ld+json">',
+      ),
+    ),
+  )
+  assert.deepEqual(problems, [])
+})
+
 test('a WebSite without alternateName is rejected', () => {
   expectProblem(
     mutated(edit('index.html', (h) => h.replace(/"alternateName": "[^"]*",/, ''))),

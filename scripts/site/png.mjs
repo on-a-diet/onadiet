@@ -8,7 +8,9 @@ const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const ALPHA_COLOR_TYPES = new Set([4, 6]) // grey+alpha, RGBA
 const CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }
 const DEPTHS = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] }
-const MAX_INTERLACED_BYTES = 256 * 1024 * 1024
+// The most decompressed pixel data the check will hold in memory. A 1200×630 RGB banner is about 2.3 MB, so
+// this only refuses absurd declared sizes, the kind a decompression bomb uses.
+const MAX_INFLATED_BYTES = 256 * 1024 * 1024
 
 // CRC-32 (IEEE) with a lookup table; zlib.crc32 needs Node 22.2 and the repo supports 22.0.
 const TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
@@ -86,10 +88,16 @@ export function inspectPng(buf) {
 
   const expected =
     interlace === 0 ? height * (1 + Math.ceil((width * CHANNELS[colorType] * bitDepth) / 8)) : null
+  if (expected !== null && expected > MAX_INFLATED_BYTES) {
+    return {
+      ok: false,
+      error: `PNG declares ${width}×${height}, more pixel data than the check will inflate (${MAX_INFLATED_BYTES} bytes)`,
+    }
+  }
   let pixels
   try {
     pixels = inflateSync(Buffer.concat(idat), {
-      maxOutputLength: expected === null ? MAX_INTERLACED_BYTES : expected + 1,
+      maxOutputLength: expected === null ? MAX_INFLATED_BYTES : expected + 1,
     })
   } catch {
     return { ok: false, error: 'corrupt PNG (pixel data does not inflate to the declared size)' }
