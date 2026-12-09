@@ -102,20 +102,25 @@ export function hasSignature(doc: PDFDocument): boolean {
     const sigFlags = acroForm.lookupMaybe(PDFName.of('SigFlags'), PDFNumber)
     if (sigFlags && (sigFlags.asNumber() & 1) !== 0) return true // SignaturesExist
     const fields = acroForm.lookupMaybe(PDFName.of('Fields'), PDFArray)
-    if (fields && fieldsContainSignature(fields, 0)) return true
+    if (fields && fieldsContainSignature(fields, 0, new Set())) return true
   }
   return doc.catalog.lookupMaybe(PDFName.of('Perms'), PDFDict) !== undefined
 }
 
-/** Recursively scan AcroForm fields (and their `/Kids`) for a signature field. Depth-capped against cycles. */
-function fieldsContainSignature(fields: PDFArray, depth: number): boolean {
+/**
+ * Recursively scan AcroForm fields (and their `/Kids`) for a signature field. Each field is checked once
+ * (`seen`), so a field tree that lists the same child many times costs one visit per distinct field rather
+ * than one per path; the depth cap stops a deep chain from exhausting the stack.
+ */
+function fieldsContainSignature(fields: PDFArray, depth: number, seen: Set<PDFDict>): boolean {
   if (depth > 50) return false
   for (let i = 0; i < fields.size(); i += 1) {
     const field = fields.lookupMaybe(i, PDFDict)
-    if (!field) continue
+    if (!field || seen.has(field)) continue
+    seen.add(field)
     if (field.lookup(PDFName.of('FT')) === PDFName.of('Sig')) return true
     const kids = field.lookupMaybe(PDFName.of('Kids'), PDFArray)
-    if (kids && fieldsContainSignature(kids, depth + 1)) return true
+    if (kids && fieldsContainSignature(kids, depth + 1, seen)) return true
   }
   return false
 }

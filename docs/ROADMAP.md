@@ -617,3 +617,11 @@ and now takes two linear scans. **Deferred:**
 - _nit_ · `scripts/verify-published.mjs` builds the registry URL with `name.replace('/', '%2f')`, flagged as
   incomplete sanitization. A package name holds at most one slash and the names come from the repository's own list,
   so nothing reaches it; `replaceAll` would say so plainly. → the next release-script change.
+
+**Repeated page and form-field trees (found by a review of the PDF readability floor, 2026-12-09).** Fixed in-phase:
+`pdf-lib` counts pages by following every path through the page tree, and saving counted them to decide whether to
+add a blank page; a few-kilobyte tree that lists the same child at every level runs out of memory at about 26
+levels. Saving now passes `addDefaultPage: false`, so it never counts pages (and a PDF with no pages no longer gains
+one). The signature check walked form fields the same way; it now visits each field once. Both have tests that fail
+on the old code without timing anything: one asserts the page count is never asked for during a slim, the other
+counts field lookups.

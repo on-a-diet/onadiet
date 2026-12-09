@@ -13,6 +13,7 @@ import {
   makePdfWithIccImage,
   makePdfWithImage,
   makePdfWithImages,
+  makePdfWithRepeatedPageTree,
   makePdfWithSMaskedImage,
   makeSignedPdf,
   makeTextPdf,
@@ -166,6 +167,20 @@ describe('pdfAdapter.slim — cancellation', () => {
 })
 
 describe('pdfAdapter.slim — safety guards', () => {
+  it('never walks the page tree, so a tree listing the same child at every level cannot blow up', async () => {
+    // 2^20 pages to a walk that follows every path; saving used to count them (to add a default page).
+    const input = await makePdfWithRepeatedPageTree(await photoJpeg(600, 600), 20)
+    const counted = vi.spyOn(PDFDocument.prototype, 'getPageCount')
+    try {
+      const result = await pdfAdapter.slim(input, { plan: 'balanced' })
+      expect(counted).not.toHaveBeenCalled()
+      expect(result.outcome.ok).toBe(true)
+      expect(result.output).not.toBeNull()
+    } finally {
+      counted.mockRestore()
+    }
+  })
+
   it('refuses a signed PDF by default', async () => {
     const input = await makeSignedPdf(await bigJpeg(800, 800))
     const result = await pdfAdapter.slim(input, { plan: 'balanced', targetBytes: 1000 })

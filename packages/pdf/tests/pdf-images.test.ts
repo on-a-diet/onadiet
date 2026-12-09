@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { PDFDocument, PDFHexString, PDFName, PDFNumber, type PDFArray } from 'pdf-lib'
+import { describe, expect, it, vi } from 'vitest'
+import { PDFArray, PDFDocument, PDFHexString, PDFName, PDFNumber } from 'pdf-lib'
 import { findImages, hasSignature, imageByteTotal } from '../src/pdf-images'
 import {
   bigJpeg,
@@ -160,5 +160,33 @@ describe('hasSignature', () => {
       true,
     )
     expect(hasSignature(await PDFDocument.load(await makeTextPdf()))).toBe(false)
+  })
+
+  /** A form whose field tree lists the same child twice at each of `levels` levels; the last may be a signature. */
+  const repeatedFieldTree = async (levels: number, signed: boolean): Promise<PDFDocument> => {
+    const doc = await PDFDocument.load(await makeTextPdf())
+    let child = doc.context.register(doc.context.obj(signed ? { FT: 'Sig' } : { FT: 'Tx' }))
+    for (let i = 0; i < levels; i += 1) {
+      child = doc.context.register(doc.context.obj({ Kids: [child, child] }))
+    }
+    const acroForm = doc.context.obj({ Fields: [child] })
+    doc.catalog.set(PDFName.of('AcroForm'), doc.context.register(acroForm))
+    return doc
+  }
+
+  it('checks each field once, however many paths lead to it', async () => {
+    const doc = await repeatedFieldTree(20, false)
+    const lookups = vi.spyOn(PDFArray.prototype, 'lookupMaybe')
+    try {
+      expect(hasSignature(doc)).toBe(false)
+      // One field per level plus the leaf, each listed twice: about 2 × 21 lookups, not 2^21.
+      expect(lookups.mock.calls.length).toBeLessThan(200)
+    } finally {
+      lookups.mockRestore()
+    }
+  })
+
+  it('still finds a signature field reached through repeated paths', async () => {
+    expect(hasSignature(await repeatedFieldTree(20, true))).toBe(true)
   })
 })
