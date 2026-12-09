@@ -1,5 +1,14 @@
 # @onadiet/image
 
+## 0.1.2
+
+### Patch Changes
+
+- 8abed1b: User-facing messages no longer name a release. The refusal to overwrite the original now says why (onadiet never writes over its input, so pick another `--out`), and the image adapter's animated-image and `cleanse` messages drop "in v0.2", which read as a version the user did not have.
+- 5fe4fe6: Adapters now report an invalid request as a typed failure, the same way in every format. `svgAdapter.slim` returns an `UNKNOWN_PLAN` failure for a plan it does not know, instead of throwing, and an `INVALID_SIZE` failure for a byte target that is not a positive number (it used to report `TARGET_INFEASIBLE`). `imageAdapter.slim` returns `INVALID_SIZE` for an out-of-range `floor` or a non-positive byte target, where it used to report "No candidate output format could encode this image." The CLI validates plans and sizes before calling an adapter, so only direct library callers see the change.
+- Updated dependencies [c0561fb]
+  - @onadiet/core@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes

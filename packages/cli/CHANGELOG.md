@@ -1,5 +1,18 @@
 # onadiet
 
+## 0.2.0
+
+### Minor Changes
+
+- c0561fb: Folder runs now exit 2 when a file could not be read, staged or written. The report still lists every file, now with a `failed` count (`totals.failed` in `--json`). Scripts that relied on exit 0 after a per-file I/O failure will now see 2; refusals, kept files, size-cap skips and name collisions still exit 0.
+
+### Patch Changes
+
+- 8abed1b: User-facing messages no longer name a release. The refusal to overwrite the original now says why (onadiet never writes over its input, so pick another `--out`), and the image adapter's animated-image and `cleanse` messages drop "in v0.2", which read as a version the user did not have.
+- a67d1f7: PDF: slim JPEG images whose filter is written as a one-element array, `/Filter [ /DCTDecode ]`. Many PDF producers, bank statements and generated reports among them, use that form, and those images were being skipped, so such files came back "kept original" with nothing slimmed. Images that carry real decode parameters are still left untouched. A kept-original receipt now says why: there are no images it can safely re-encode, or it couldn't make the existing images smaller within the plan's settings.
+- 61c69d5: `diet plan --json` now reports `"action": "plan"` on every outcome. A dry run that kept the original or could not proceed used to say `"action": "slim"`, as if a write had been attempted.
+- 5c8e676: `--to-total` now applies the gentlest plan that fits, as documented. The sweep walked the plans in their listed order, which puts `balanced` before the stricter `lowcarb`, so when `lowcarb` already fit the budget it applied `balanced` and gave up quality for nothing. The sweep now runs cleanse, lowcarb, balanced, keto, crash, ordered by each plan's quality floor.
+
 ## 0.1.1
 
 ### Patch Changes

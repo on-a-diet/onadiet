@@ -1,5 +1,17 @@
 # @onadiet/pdf
 
+## 0.2.0
+
+### Minor Changes
+
+- 6d6e923: PDFs whose page JPEGs are tagged with an embedded ICC profile (RGB or gray, as most scanned reports are) are now slimmed instead of being kept unchanged; the image keeps its colour space and profile exactly as it was. Slimming also now compares and re-encodes a JPEG's stored sample values without converting them through a colour profile embedded in the JPEG itself, which PDF viewers ignore.
+
+### Patch Changes
+
+- a67d1f7: PDF: slim JPEG images whose filter is written as a one-element array, `/Filter [ /DCTDecode ]`. Many PDF producers, bank statements and generated reports among them, use that form, and those images were being skipped, so such files came back "kept original" with nothing slimmed. Images that carry real decode parameters are still left untouched. A kept-original receipt now says why: there are no images it can safely re-encode, or it couldn't make the existing images smaller within the plan's settings.
+- Updated dependencies [c0561fb]
+  - @onadiet/core@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes
