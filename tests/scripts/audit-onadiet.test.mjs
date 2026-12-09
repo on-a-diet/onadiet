@@ -1,8 +1,8 @@
 // The release audit against this repository's own `pnpm audit --prod --json`, as pnpm 12.25.1 printed it
-// (captured, not written by hand). The report holds six advisories (sharp 0.34.5, svgo 4.0.2 and source-map-js
-// 1.2.1, the last through svgo), and every one reaches a published package, so the release audit blocks on the five
-// at or above `high` until the dependencies are bumped in a separate change. When that change lands, capture a new
-// report and replace this fixture and these numbers.
+// (captured, not written by hand). It is a static capture, so the numbers below stay true while the fixture is
+// unchanged; re-capture it when pnpm's version changes. It records the state of 2026-12-08: six advisories (sharp
+// 0.34.5, svgo 4.0.2 and source-map-js 1.2.1, the last through svgo), all reaching published packages, five of them
+// at `high`, which the dependency update fixes.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

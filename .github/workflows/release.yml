@@ -521,9 +521,3 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md" \
             --verify-tag \
             "${prerelease[@]}"
-      # Optional fan-out (README, Distribution). A Release created with the workflow token starts no workflows,
-      # but a dispatch does: add `actions: write` to this job's permissions and uncomment the step.
-      # - name: Dispatch the distribution workflow
-      #   env:
-      #     GH_TOKEN: ${{ github.token }}
-      #   run: gh workflow run distribute.yml -f tag="$GITHUB_REF_NAME"
