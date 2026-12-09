@@ -59,4 +59,11 @@ describe('readability floor (minimum effective ppi)', () => {
     expect(ppi('cleanse')).toBeUndefined()
     expect(ppi('crash')).toBeUndefined()
   })
+
+  it('lifts the minimum for a floorless request (floor 0) and only then', () => {
+    const keto = resolvePlan('keto')
+    expect(readabilityFloor(keto, 0)).toBeUndefined()
+    expect(readabilityFloor(keto, 0.5)).toBe(120)
+    expect(readabilityFloor(keto, undefined)).toBe(120)
+  })
 })

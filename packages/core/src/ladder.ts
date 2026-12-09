@@ -95,7 +95,11 @@ export function provisionalFloor(spec: PlanSpec): number {
   return tuningForPlan(spec).floor
 }
 
-/** The minimum effective resolution (ppi) a PDF page image may be downscaled to, or `undefined` for none. */
-export function readabilityFloor(spec: PlanSpec): number | undefined {
-  return tuningForPlan(spec).minPpi
+/**
+ * The minimum effective resolution (ppi) a PDF page image may be downscaled to, or `undefined` for none: the
+ * plan has no minimum (`cleanse`, `crash`), or the request is floorless (`floor === 0`, what `--force` sends).
+ * Any other `floor` overrides only the SSIM floor and leaves the plan's minimum in place.
+ */
+export function readabilityFloor(spec: PlanSpec, floor?: number): number | undefined {
+  return floor === 0 ? undefined : tuningForPlan(spec).minPpi
 }

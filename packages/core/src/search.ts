@@ -68,11 +68,12 @@ function monotonicChain(candidates: readonly Candidate[], originalBytes: number)
   return chain
 }
 
-/** Does a candidate keep the image at or above the readability minimum? Scale 1 always does (an image
- * already below the minimum is re-encoded, never downscaled further). */
+/** Does a candidate keep the image at or above the readability minimum, in whole ppi? Scale 1 always does (an
+ * image already below the minimum is re-encoded, never downscaled further). Whole ppi, because a 300-dpi A4
+ * scan is 299.97 ppi and must not miss a 150 minimum at half size by a hair. */
 function holdsReadability(lever: ImageLever, c: Candidate, minPpi: number | undefined): boolean {
   if (c.params.scale === 1 || lever.ppi === undefined || minPpi === undefined) return true
-  return lever.ppi * c.params.scale >= minPpi
+  return Math.round(lever.ppi * c.params.scale) >= minPpi
 }
 
 /** The smallest bytes reachable from a chain, or the original if the chain is empty. */

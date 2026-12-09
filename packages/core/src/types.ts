@@ -72,7 +72,7 @@ export interface DietSuccess {
 
 /** How legible the slimmed page images stay: the plan's resolution minimum and the lowest result. */
 export interface ReadabilityReport {
-  /** The plan's minimum effective resolution in pixels per inch; absent when the plan has none (`crash`). */
+  /** The minimum effective resolution in pixels per inch; absent when no readability floor applied: the crash plan or a floorless request (`floor: 0`, `--force`). */
   readonly minPpi?: number
   /** Lowest effective resolution (ppi, rounded) among the re-encoded images after slimming. */
   readonly lowestPpi: number

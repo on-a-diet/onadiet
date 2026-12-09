@@ -475,7 +475,16 @@ describe('searchSize — readability floor (minPpi)', () => {
   })
 
   it('excludes a candidate just under the minimum', async () => {
-    expect(await scaleOf(withPpi(299), 150)).toBe(1)
+    expect(await scaleOf(withPpi(298.9), 150)).toBe(1) // 149.45 ppi rounds to 149
+  })
+
+  it('compares in whole ppi: 299.97 ppi at half size (an A4 300-dpi scan) passes a 150 minimum', async () => {
+    expect(await scaleOf(withPpi(2480 / (595.276 / 72)), 150)).toBe(0.5) // 149.985 rounds to 150
+  })
+
+  it('rounds half up: 299 ppi at half size (149.5) passes, 298.9 (149.45) does not', async () => {
+    expect(await scaleOf(withPpi(299), 150)).toBe(0.5)
+    expect(await scaleOf(withPpi(298.9), 150)).toBe(1)
   })
 
   it('always allows scale 1, even for an image already below the minimum', async () => {
