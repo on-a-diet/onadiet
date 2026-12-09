@@ -99,7 +99,7 @@ export interface Ladder {
   readonly quality: readonly number[]
   /** Downscale factors to try, **descending from 1** (e.g. `[1, 0.75, 0.5]`). */
   readonly scale: readonly number[]
-  /** Whether the step-3 lossless-photo → JPEG recode tier is enabled. */
+  /** Whether the ladder's last tier, recoding a losslessly stored photo to JPEG, is enabled. */
   readonly allowRecodeToJpeg: boolean
 }
 

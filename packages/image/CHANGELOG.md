@@ -19,12 +19,11 @@
   The accumulated v0.4 changesets already graduate `onadiet` and `@onadiet/core` to a **minor** (`0.1.0`) but
   the adapters only to a **patch** (`0.0.1`). This changeset bumps `@onadiet/pdf`, `@onadiet/image`, and
   `@onadiet/svg` to **minor** as well, so the first release ships as one aligned **`0.1.0`** across the CLI,
-  core, and all three adapters — rather than a `0.1.0` / `0.0.1` split. (Decision D1 — the version-strategy
-  decision.) No code change.
+  core, and all three adapters — rather than a `0.1.0` / `0.0.1` split. No code change.
 
 ### Patch Changes
 
-- e54da0a: Cancellation / deadlines (v0.4 P2). `SlimRequest.signal` now accepts an `AbortSignal`: it's checked between
+- e54da0a: Cancellation / deadlines (v0.4). `SlimRequest.signal` now accepts an `AbortSignal`: it's checked between
   the expensive per-image encode+SSIM evaluations (and in the PDF apply loop), so a slow or oversized slim can
   be abandoned mid-flight without leaking further work — the slim returns an honest `ABORTED` outcome and never
   leaves a partial write. Essential when the engine runs on a request path. Pass the caller's own signal, or
@@ -43,7 +42,7 @@
   (`balanced`/`lowcarb`) search a single format and are byte- and memory-identical to before. Tradeoff: peak
   memory rises with the number of formats searched at once (bounded by the format count, multi-format plans
   only).
-- e54da0a: Fixed-quality fast path (v0.4 P3). A new opt-in `--fast` / `SlimRequest.fast` encodes each image ONCE at the
+- e54da0a: Fixed-quality fast path (v0.4). A new opt-in `--fast` / `SlimRequest.fast` encodes each image ONCE at the
   plan's nominal (gentlest) quality and verifies the floor, skipping the SSIM ladder search — the single
   biggest per-call latency win for latency-sensitive callers (a server slimming one file per request), trading
   the deeper savings of the full search. Honesty holds: it still measures its output and keeps the never-bigger
