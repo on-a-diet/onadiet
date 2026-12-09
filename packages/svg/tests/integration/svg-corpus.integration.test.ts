@@ -1,5 +1,5 @@
 /**
- * SVG GOLDEN CORPUS (v0.2 step C) — the vector slim pipeline proven on a real editor-export SVG.
+ * SVG GOLDEN CORPUS — the vector slim pipeline proven on a real editor-export SVG.
  *
  * The unit suites build small synthetic SVGs; this one drives the actual {@link svgAdapter.slim} over a
  * representative vector-editor export (metadata, sodipodi/inkscape namespaces, comments, high-precision

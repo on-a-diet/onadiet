@@ -1,5 +1,5 @@
 /**
- * IMAGE GOLDEN CORPUS (v0.2 step B) — the raster size-search proven against real, non-synthetic images.
+ * IMAGE GOLDEN CORPUS — the raster size-search proven against real, non-synthetic images.
  *
  * The unit suites build small synthetic rasters; this one drives the actual {@link imageAdapter.slim}
  * pipeline over three genuine images spanning the content classes (see corpus/README.md) and asserts the

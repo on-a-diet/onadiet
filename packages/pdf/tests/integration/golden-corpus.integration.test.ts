@@ -1,5 +1,5 @@
 /**
- * GOLDEN CORPUS (v0.1 step 5) — the size-search proven against a real, non-synthetic PDF.
+ * GOLDEN CORPUS — the size-search proven against a real, non-synthetic PDF.
  *
  * The unit suites build small synthetic PDFs; this one drives the actual {@link pdfAdapter.slim} pipeline
  * over a genuine 9 MB, 224-image deck (a public SEC-filed IPO roadshow — see corpus/README.md) and asserts

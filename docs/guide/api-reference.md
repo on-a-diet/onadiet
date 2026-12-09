@@ -22,7 +22,7 @@ Stability markers below say what's safe to depend on:
 - [Library API](#library-api)
   - [`@onadiet/core`](#onadietcore)
   - [Adapters: `pdf` / `image` / `svg`](#adapters-pdf--image--svg)
-  - [`onadiet` — the CLI as a library](#onadiet--the-cli-as-a-library)
+  - [`onadiet` — the CLI as a library](#onadiet--the-cli-as-a-library--advanced)
 - [Error codes](#error-codes)
 - [Environment variables](#environment-variables)
 - [Behavior caveats](#behavior-caveats)
