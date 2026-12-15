@@ -9,7 +9,7 @@ import { DIET_PLANS, provisionalFloor, resolvePlan } from '@onadiet/core'
 import type { DietPlan, FormatRequest } from '@onadiet/core'
 
 /** The sub-commands (single source of truth; re-exported as `COMMANDS`). */
-export const VERB_COMMANDS = ['weigh', 'plan', 'check', 'checkup', 'completion'] as const
+export const VERB_COMMANDS = ['weigh', 'plan', 'check', 'checkup', 'completion', 'help'] as const
 export type VerbCommand = (typeof VERB_COMMANDS)[number]
 
 /** A verb as the user types it, or `slim` for the bare path (`diet <path>`). */
@@ -63,7 +63,7 @@ export interface FlagSpec {
   /** The flag as printed in help: the long name first, then aliases (`--under`, `-h`, …). */
   readonly names: readonly string[]
   readonly value: FlagValue
-  /** One plain line (46 characters at most, no apostrophes) shared by completion and help. */
+  /** One plain line (120 characters at most, no apostrophes) shared by completion and help; help wraps it. */
   readonly description: string
   /** The verbs the flag does something for; completion offers it only there. */
   readonly verbs: readonly Verb[]
@@ -77,16 +77,29 @@ export interface VerbSpec {
   readonly description: string
   /** What follows the verb on the command line, as help prints it (`<path>`); empty when nothing. */
   readonly args: string
+  /** What the verb cannot run without, shown in its own usage line only (`check` needs a budget). */
+  readonly required?: string
   /** One command that shows the verb in use; `diet <verb> --help` prints it. */
   readonly example: string
 }
+
+/** The plan used when `--plan` is not given. */
+export const DEFAULT_PLAN: DietPlan = 'balanced'
 
 const NONE: FlagValue = { kind: 'none' }
 const SIZE: FlagValue = { kind: 'size' }
 
 const SLIM_PLAN: readonly Verb[] = ['slim', 'plan']
 const READERS: readonly Verb[] = ['slim', 'weigh', 'plan']
-const EVERY_VERB: readonly Verb[] = ['slim', 'weigh', 'plan', 'check', 'checkup', 'completion']
+const EVERY_VERB: readonly Verb[] = [
+  'slim',
+  'weigh',
+  'plan',
+  'check',
+  'checkup',
+  'completion',
+  'help',
+]
 
 /** The verbs in the order they are listed; `slim` is the bare path and is never typed. */
 export const VERBS: readonly VerbSpec[] = [
@@ -112,6 +125,7 @@ export const VERBS: readonly VerbSpec[] = [
     name: 'check',
     description: 'pass or fail a size budget, for CI',
     args: '<path>',
+    required: '(--max <size> | --max-total <size>)',
     example: 'diet check report.pdf --max 5mb',
   },
   {
@@ -126,13 +140,19 @@ export const VERBS: readonly VerbSpec[] = [
     args: '<shell>',
     example: 'diet completion zsh',
   },
+  {
+    name: 'help',
+    description: 'show help, or help for one command',
+    args: '[command]',
+    example: 'diet help check',
+  },
 ]
 
 export const FLAGS: readonly FlagSpec[] = [
   {
     names: ['--plan'],
     value: { kind: 'enum', name: 'plan', values: DIET_PLANS },
-    description: 'diet plan, from least to most saving',
+    description: `which plan to use; the default is ${DEFAULT_PLAN}`,
     verbs: SLIM_PLAN,
     group: 'plan',
   },
@@ -174,7 +194,7 @@ export const FLAGS: readonly FlagSpec[] = [
   {
     names: ['--output', '-o'],
     value: { kind: 'file' },
-    description: 'write to this file (one file only)',
+    description: 'write to this file, replacing it if it exists (never the input); one file only',
     verbs: SLIM_PLAN,
     group: 'output',
   },
@@ -188,7 +208,8 @@ export const FLAGS: readonly FlagSpec[] = [
   {
     names: ['--format'],
     value: { kind: 'enum', name: 'format', values: FORMAT_VALUES },
-    description: `images: ${FORMAT_VALUES.join(', ')}`,
+    description:
+      'images: keep (default) keeps the format, except for keto and crash; auto tries webp and avif; or jpeg, png, webp, avif',
     verbs: SLIM_PLAN,
     group: 'output',
   },
@@ -202,14 +223,14 @@ export const FLAGS: readonly FlagSpec[] = [
   {
     names: ['--include'],
     value: { kind: 'globs' },
-    description: 'only files matching these globs',
+    description: 'only files matching these globs; separate several with commas',
     verbs: ['slim', 'weigh', 'plan', 'check'],
     group: 'folders',
   },
   {
     names: ['--exclude'],
     value: { kind: 'globs' },
-    description: 'skip files matching these globs',
+    description: 'skip files matching these globs; separate several with commas',
     verbs: ['slim', 'weigh', 'plan', 'check'],
     group: 'folders',
   },
@@ -237,21 +258,22 @@ export const FLAGS: readonly FlagSpec[] = [
   {
     names: ['--force', '--allow-signed'],
     value: NONE,
-    description: 'allow a signed PDF and drop the quality floors',
+    description:
+      'allow a signed PDF (slimming it breaks its signature) and drop the quality floors',
     verbs: SLIM_PLAN,
     group: 'safety',
   },
   {
     names: ['--max-input'],
     value: SIZE,
-    description: 'skip files larger than this',
+    description: 'a larger file is skipped in a folder, and refused when given alone',
     verbs: READERS,
     group: 'safety',
   },
   {
     names: ['--timeout'],
     value: { kind: 'ms' },
-    description: 'stop a slim that takes longer',
+    description: 'stop after this long: one limit for the whole run, not per file',
     verbs: SLIM_PLAN,
     group: 'safety',
   },
@@ -309,7 +331,7 @@ export const TAGLINE =
 export const USAGE: readonly { readonly synopsis: string; readonly description: string }[] = [
   { synopsis: 'diet <file> [options]', description: 'slim one file' },
   { synopsis: 'diet <folder> [options]', description: 'slim every file in a folder' },
-  { synopsis: 'diet <command> <path>', description: 'weigh, plan or check without writing' },
+  { synopsis: 'diet weigh|plan|check <path>', description: 'weigh, plan or check without writing' },
 ]
 
 /** Worked commands for the main help screen; `note` is what the command produces, when worth saying. */

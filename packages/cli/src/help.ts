@@ -42,7 +42,11 @@ function mainScreen(style: HelpStyle): string[] {
     join(verb.name, verb.args),
     verb.description,
   ])
-  const plans = PLANS_GENTLEST_FIRST.map((plan): Row => [plan, PLAN_HELP[plan]])
+  const planFlag = mustFind('--plan')
+  const plans: Row[] = [
+    [flagLabel(planFlag, false), planFlag.description],
+    ...PLANS_GENTLEST_FIRST.map((plan): Row => [plan, PLAN_HELP[plan]]),
+  ]
   const groups = FLAG_GROUPS.map((group) => ({
     title: group.title,
     rows: FLAGS.filter((flag) => flag.group === group.id).map((flag): Row => [
@@ -58,7 +62,7 @@ function mainScreen(style: HelpStyle): string[] {
   const lines = [TAGLINE, '', heading('Usage')]
   lines.push(...table(USAGE.map((u): Row => [u.synopsis, u.description])))
   lines.push('', heading('Commands'), ...table(commands, width))
-  lines.push('', `${heading('Plans')}  (${mustFind('--plan').names[0]}, from least to most saving)`)
+  lines.push('', `${heading('Plans')}  (from least to most saving)`)
   lines.push(...table(plans, width))
   for (const group of groups) lines.push('', heading(group.title), ...table(group.rows, width))
   lines.push('', heading('Examples'))
@@ -74,7 +78,12 @@ function commandScreen(command: VerbCommand, style: HelpStyle): string[] {
   if (verb === undefined) throw new Error(`no spec for the verb "${command}"`)
   const flags = flagsFor(command)
   const hasOptions = flags.some((flag) => flag.group !== 'general')
-  const usage = join(`diet ${command}`, verb.args, hasOptions ? '[options]' : '')
+  const usage = join(
+    `diet ${command}`,
+    verb.args,
+    verb.required ?? '',
+    hasOptions ? '[options]' : '',
+  )
   const lines = [`diet ${command} — ${verb.description}`, '', heading('Usage'), `${INDENT}${usage}`]
   lines.push('', heading('Options'))
   lines.push(...table(flags.map((flag): Row => [flagLabel(flag, true), flag.description])))
@@ -139,9 +148,34 @@ function widest(rows: readonly Row[]): number {
   return Math.max(...rows.map((row) => row[0].length))
 }
 
-/** Two aligned columns, indented; a row with an empty right side prints the left alone. */
+/**
+ * Two aligned columns, indented; a row with an empty right side prints the left alone. A right side too long
+ * for the line wraps onto continuation lines aligned under it.
+ */
 function table(rows: readonly Row[], width = widest(rows)): string[] {
-  return rows.map(([left, right]) =>
-    right === '' ? `${INDENT}${left}` : `${INDENT}${left.padEnd(width)}${GAP}${right}`,
-  )
+  const room = HELP_WIDTH - INDENT.length - width - GAP.length
+  return rows.flatMap(([left, right]) => {
+    if (right === '') return [`${INDENT}${left}`]
+    const [first = '', ...rest] = wrap(right, room)
+    const gutter = `${INDENT}${' '.repeat(width)}${GAP}`
+    return [
+      `${INDENT}${left.padEnd(width)}${GAP}${first}`,
+      ...rest.map((line) => `${gutter}${line}`),
+    ]
+  })
+}
+
+/** Break `text` at spaces into lines of at most `room` characters (a longer single word stays whole). */
+function wrap(text: string, room: number): string[] {
+  const lines: string[] = []
+  let line = ''
+  for (const word of text.split(' ')) {
+    if (line !== '' && line.length + 1 + word.length > room) {
+      lines.push(line)
+      line = word
+    } else {
+      line = line === '' ? word : `${line} ${word}`
+    }
+  }
+  return [...lines, line]
 }

@@ -139,11 +139,10 @@ describe('cli spec shape', () => {
     for (const word of words) expect(word).toMatch(/^-{0,2}[a-z][a-z0-9-]*$/)
   })
 
-  it('keeps descriptions to one short plain line', () => {
-    // A flag line is 2 + 28 (the widest label) + 2 + the description, and must fit 80 columns.
-    for (const flag of FLAGS) expect(flag.description.length).toBeLessThanOrEqual(46)
+  it('keeps descriptions to one plain line', () => {
+    // One line for completion; help wraps a long one under its label, so the cap is generous.
     for (const item of [...FLAGS, ...VERBS]) {
-      expect(item.description.length).toBeLessThanOrEqual(70)
+      expect(item.description.length).toBeLessThanOrEqual(120)
       expect(item.description).not.toMatch(/[\n']/)
     }
   })

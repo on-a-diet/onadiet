@@ -17,9 +17,9 @@ const ANSI = new RegExp(`${ESC}\\[[0-9;]*m`, 'g')
 const MAIN = `diet — put your files on a diet. Shrinks PDFs, images and SVGs on your machine.
 
 Usage
-  diet <file> [options]    slim one file
-  diet <folder> [options]  slim every file in a folder
-  diet <command> <path>    weigh, plan or check without writing
+  diet <file> [options]         slim one file
+  diet <folder> [options]       slim every file in a folder
+  diet weigh|plan|check <path>  weigh, plan or check without writing
 
 Commands
   weigh <path>         what a file or folder weighs
@@ -27,8 +27,10 @@ Commands
   check <path>         pass or fail a size budget, for CI
   checkup              which encoders are available
   completion <shell>   print tab completion for zsh or bash
+  help [command]       show help, or help for one command
 
-Plans  (--plan, from least to most saving)
+Plans  (from least to most saving)
+  --plan <plan>        which plan to use; the default is balanced
   cleanse              lossless: removes only junk
   lowcarb              looks the same: the strictest quality floor
   balanced             the default: real savings, low surprise
@@ -45,22 +47,30 @@ Budgets  (diet check)
   --max-total <size>   fail if the whole folder is larger
 
 Output
-  -o, --output <file>  write to this file (one file only)
+  -o, --output <file>  write to this file, replacing it if it exists (never the
+                       input); one file only
   --out <folder>       write into this folder
-  --format <format>    images: keep, auto, jpeg, png, webp, avif
+  --format <format>    images: keep (default) keeps the format, except for keto
+                       and crash; auto tries webp and avif; or jpeg, png, webp,
+                       avif
   --json               print a machine-readable receipt
 
 Folders
-  --include <glob>     only files matching these globs
-  --exclude <glob>     skip files matching these globs
+  --include <glob>     only files matching these globs; separate several with
+                       commas
+  --exclude <glob>     skip files matching these globs; separate several with
+                       commas
   --copy-unknown       copy files diet cannot slim (the default)
   --no-copy-unknown    leave out files diet cannot slim
   --concurrency <n>    files to slim at once, or auto
 
 Safety and speed
-  --force              allow a signed PDF and drop the quality floors
-  --max-input <size>   skip files larger than this
-  --timeout <ms>       stop a slim that takes longer
+  --force              allow a signed PDF (slimming it breaks its signature) and
+                       drop the quality floors
+  --max-input <size>   a larger file is skipped in a folder, and refused when
+                       given alone
+  --timeout <ms>       stop after this long: one limit for the whole run, not
+                       per file
   --fast               one encode at the plan quality, no size search
 
 Examples
@@ -76,10 +86,14 @@ Examples
 /** The flag names a command screen lists: every word starting with a dash at the start of an option line. */
 function listedFlags(screen: string): string[] {
   const options = screen.split('\nOptions\n')[1]?.split('\n\n')[0] ?? ''
-  return options.split('\n').flatMap((line) => {
-    const label = line.trim().split(/ {2,}/)[0] ?? ''
-    return label.split(', ').map((name) => name.split(' ')[0] as string)
-  })
+  // A wrapped description continues on a deeper-indented line that is not a flag line.
+  return options
+    .split('\n')
+    .filter((line) => /^ {2}-/.test(line))
+    .flatMap((line) => {
+      const label = line.trim().split(/ {2,}/)[0] ?? ''
+      return label.split(', ').map((name) => name.split(' ')[0] as string)
+    })
 }
 
 describe('help screens', () => {
@@ -143,6 +157,57 @@ describe('help screens', () => {
     expect(EXAMPLES[0]?.note).toBe(`→ ${defaultFilePath('report.pdf', 'balanced', '.pdf')}`)
   })
 
+  it('wraps a long description under its own text, aligned, never past 80 columns', () => {
+    const lines = renderHelp(undefined, plain).split('\n')
+    const column = (lines.find((line) => line.startsWith('  --out <folder>')) ?? '').indexOf(
+      'write',
+    )
+    expect(column).toBeGreaterThan(0)
+    for (const flag of FLAGS.filter((f) => f.group !== 'plan' && f.group !== 'general')) {
+      const at = lines.findIndex(
+        (line) =>
+          line.startsWith(`  ${flag.names[0]} `) || line.startsWith(`  -o, ${flag.names[0]} `),
+      )
+      expect(at, flag.names[0]).toBeGreaterThanOrEqual(0)
+      const parts = [(lines[at] as string).slice(column)]
+      for (let next = at + 1; (lines[next] ?? '').startsWith(' '.repeat(column)); next += 1) {
+        parts.push((lines[next] as string).slice(column))
+      }
+      expect(parts.join(' '), flag.names[0]).toBe(flag.description)
+    }
+    // Control: some description really wrapped.
+    expect(lines.filter((line) => line.startsWith(' '.repeat(column))).length).toBeGreaterThan(3)
+  })
+
+  it('says what is destructive or easy to get wrong, in the words of the flag', () => {
+    const screen = renderHelp(undefined, plain).replace(/\n\s+/g, ' ')
+    expect(screen).toContain('replacing it if it exists (never the input)')
+    expect(screen).toContain('slimming it breaks its signature) and drop the quality floors')
+    expect(screen).toContain('one limit for the whole run, not per file')
+    expect(screen).toContain('skipped in a folder, and refused when given alone')
+    expect(screen).toContain('keep (default) keeps the format, except for keto and crash')
+    expect(screen).toContain('auto tries webp and avif')
+    expect(screen).toContain('only files matching these globs; separate several with commas')
+    expect(screen).toContain('skip files matching these globs; separate several with commas')
+  })
+
+  it('gives --plan its own line with the default named, above the plans it chooses from', () => {
+    const lines = renderHelp(undefined, plain).split('\n')
+    const at = lines.findIndex((line) => line.startsWith('  --plan <plan>'))
+    expect(lines[at]).toContain('the default is balanced')
+    expect(lines[at - 1]).toMatch(/^Plans/)
+    expect(lines[at + 1]).toMatch(/^ {2}cleanse /)
+  })
+
+  it('shows on the check screen that a budget is required, and offers no path to checkup or completion', () => {
+    expect(renderHelp('check', plain)).toContain(
+      'diet check <path> (--max <size> | --max-total <size>) [options]',
+    )
+    expect(renderHelp('checkup', plain)).toContain('\n  diet checkup [options]\n')
+    expect(renderHelp('completion', plain)).toContain('\n  diet completion <shell>\n')
+    expect(renderHelp(undefined, plain)).not.toContain('diet <command> <path>')
+  })
+
   it('is routed: bare diet, -h and --help print the main screen; <file> --help too', async () => {
     const { ports } = fakeWorld({})
     for (const argv of [[], ['-h'], ['--help'], ['a.pdf', '--help'], ['--to', '--help']]) {
@@ -167,6 +232,38 @@ describe('help screens', () => {
     expect((await run(['plan', '--out', 'check', '--help'], ports)).output).toBe(
       renderHelp('plan', plain),
     )
+  })
+
+  it('is routed: diet help and diet help <command> print the same screens as --help', async () => {
+    const { ports } = fakeWorld({})
+    expect(await run(['help'], ports)).toEqual({ code: 0, output: MAIN, errorOutput: '' })
+    for (const command of VERB_COMMANDS) {
+      expect((await run(['help', command], ports)).output, command).toBe(
+        (await run([command, '--help'], ports)).output,
+      )
+    }
+    expect((await run(['help', 'check', '--help'], ports)).output).toBe(renderHelp('check', plain))
+  })
+
+  it('refuses help for a word that is not a command, naming the way out', async () => {
+    const { ports } = fakeWorld({})
+    const res = await run(['help', 'nope'], ports)
+    expect(res.code).toBe(3)
+    expect(res.output).toBe('')
+    expect(res.errorOutput).toContain('no command "nope"')
+    expect((await run(['help', 'check', 'weigh'], ports)).code).toBe(3)
+  })
+
+  it('treats a file literally named help as a path only when it is written ./help', async () => {
+    const svg = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg"><metadata>m</metadata><rect width="9" height="9"/></svg>',
+    )
+    const { ports, world } = fakeWorld({ help: svg })
+    expect((await run(['help'], ports)).output).toBe(MAIN)
+    expect(world.writes).toEqual([])
+    const res = await run(['./help'], fakeWorld({ './help': svg }).ports)
+    expect(res.code).toBe(0)
+    expect(parseArgs(['./help'])).toMatchObject({ kind: 'run', command: 'slim', file: './help' })
   })
 
   it('wins over a usage error elsewhere on the line', async () => {

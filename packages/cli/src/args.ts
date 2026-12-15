@@ -4,7 +4,16 @@
  */
 import { DIET_PLANS, OnadietError, parseSize, resolvePlan } from '@onadiet/core'
 import type { DietPlan, FormatRequest } from '@onadiet/core'
-import { FLAGS, FORMAT_VALUES, SHELLS, VERB_COMMANDS, type Shell, type VerbCommand } from './spec'
+import {
+  DEFAULT_PLAN,
+  FLAGS,
+  FORMAT_VALUES,
+  PLANS_GENTLEST_FIRST,
+  SHELLS,
+  VERB_COMMANDS,
+  type Shell,
+  type VerbCommand,
+} from './spec'
 
 /** The verbs that operate on a file (the bare path defaults to `slim`). */
 export type RunCommand = 'slim' | 'weigh' | 'plan' | 'check'
@@ -69,7 +78,7 @@ export type Parsed =
       readonly options: Options
     }
 
-const VERBS = new Set<string>(VERB_COMMANDS)
+const RUN_COMMANDS: ReadonlySet<string> = new Set<RunCommand>(['weigh', 'plan', 'check'])
 const SIZE_FLAGS = new Set(['--to', '--under', '--goal'])
 
 export function parseArgs(argv: readonly string[]): Parsed {
@@ -93,23 +102,38 @@ function hasFlag(argv: readonly string[], name: string): boolean {
   return argv.some((arg) => names.includes(arg))
 }
 
-/** The sub-command the user typed: the first word that is not a flag or a flag's value. */
-function commandNamed(argv: readonly string[]): VerbCommand | undefined {
+/** The words of the line that are not flags or a flag's value, in order. */
+function wordsOf(argv: readonly string[]): string[] {
+  const words: string[] = []
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] as string
     const flag = FLAGS.find((f) => f.names.includes(arg))
     if (flag !== undefined) {
       if (flag.value.kind !== 'none') i += 1 // skip the value
     } else if (!arg.startsWith('-')) {
-      return (VERB_COMMANDS as readonly string[]).includes(arg) ? (arg as VerbCommand) : undefined
+      words.push(arg)
     }
   }
-  return undefined
+  return words
+}
+
+function isCommand(word: string | undefined): word is VerbCommand {
+  return word !== undefined && (VERB_COMMANDS as readonly string[]).includes(word)
+}
+
+/**
+ * The sub-command the user typed: the first word that is not a flag or a flag's value. After `help`, the
+ * command it names (`diet help check`), so a `--help` anywhere on that line shows the same screen.
+ */
+function commandNamed(argv: readonly string[]): VerbCommand | undefined {
+  const [first, second] = wordsOf(argv)
+  if (first === 'help' && isCommand(second)) return second
+  return isCommand(first) ? first : undefined
 }
 
 function parseCommandLine(argv: readonly string[]): Parsed {
   const positionals: string[] = []
-  let plan: DietPlan = 'balanced'
+  let plan: DietPlan = DEFAULT_PLAN
   let planSet = false // was --plan given explicitly? (distinct from the 'balanced' default)
   let json = false
   let force = false
@@ -193,15 +217,17 @@ function parseCommandLine(argv: readonly string[]): Parsed {
       }
     } else if (arg === '--plan') {
       const value = argv[++i]
-      if (value === undefined || !isPlan(value)) {
-        return usageError(`--plan must be one of: ${DIET_PLANS.join(', ')}.`)
+      if (value === undefined || value.startsWith('-')) {
+        return usageError(`--plan needs a value: ${PLANS_GENTLEST_FIRST.join(', ')}.`)
+      }
+      if (!isPlan(value)) {
+        return usageError(`--plan must be one of: ${PLANS_GENTLEST_FIRST.join(', ')}.`)
       }
       plan = resolvePlan(value).plan
       planSet = true
     } else if (arg === '--out') {
       const value = argv[++i]
-      if (value === undefined || value.startsWith('-'))
-        return usageError('--out needs a directory.')
+      if (value === undefined || value.startsWith('-')) return usageError('--out needs a folder.')
       out = value
     } else if (arg === '--output' || arg === '-o') {
       const value = argv[++i]
@@ -236,7 +262,16 @@ function parseCommandLine(argv: readonly string[]): Parsed {
     return { kind: 'completion', shell: shell as Shell }
   }
 
-  const command: RunCommand = head !== undefined && VERBS.has(head) ? (head as RunCommand) : 'slim'
+  if (head === 'help') {
+    const named = positionals[1]
+    if (positionals.length > 2) return usageError(`unexpected argument "${positionals[2]}"`)
+    if (named === undefined) return { kind: 'help' }
+    if (!isCommand(named)) return usageError(`help: no command "${named}".`)
+    return { kind: 'help', command: named }
+  }
+
+  const command: RunCommand =
+    head !== undefined && RUN_COMMANDS.has(head) ? (head as RunCommand) : 'slim'
   const fileIndex = command === 'slim' ? 0 : 1
   const file = positionals[fileIndex]
   if (file === undefined) {
@@ -263,7 +298,7 @@ function parseCommandLine(argv: readonly string[]): Parsed {
   }
   // -o names the one output file and --out a folder to put it in: giving both is ambiguous.
   if (output !== undefined && out !== undefined) {
-    return usageError('use -o <file> OR --out <dir>, not both')
+    return usageError('use -o <file> OR --out <folder>, not both')
   }
   // --fast means "don't search for a size", so it's contradictory with any byte target.
   if (fast && (targetBytes !== undefined || toEach !== undefined || toTotal !== undefined)) {

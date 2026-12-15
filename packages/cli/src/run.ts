@@ -16,7 +16,7 @@ import {
   type SlimRequest,
 } from '@onadiet/core'
 import { completionScript } from './completion'
-import { loadEngine, type Engine } from './engine'
+import { checkEngines, loadEngine, type Engine, type PackageLoader } from './engine'
 import { renderHelp } from './help'
 import { parseArgs, type Options, type RunCommand } from './args'
 import { createDeadline, type Deadline } from './deadline'
@@ -58,7 +58,12 @@ export interface RunResult {
   readonly errorOutput: string
 }
 
-export async function run(argv: readonly string[], ports: CliPorts): Promise<RunResult> {
+export async function run(
+  argv: readonly string[],
+  ports: CliPorts,
+  /** How `diet checkup` loads each engine package; the default imports the real one. */
+  loadPackage?: PackageLoader,
+): Promise<RunResult> {
   const parsed = parseArgs(argv)
   try {
     switch (parsed.kind) {
@@ -70,19 +75,15 @@ export async function run(argv: readonly string[], ports: CliPorts): Promise<Run
         return done(0, completionScript(parsed.shell))
       case 'usage-error':
         return usageFail(parsed.message, parsed.json, parsed.command)
-      case 'checkup':
-        return done(
-          0,
-          formatCheckup(
-            {
-              'pdf (pdf-lib + sharp/mozjpeg)': 'ready',
-              'image (sharp: jpeg/png/webp/avif)': 'ready',
-              'svg (svgo)': 'ready',
-              'ghostscript (optional, aggressive plans)': 'not used yet',
-            },
-            parsed.json,
-          ),
-        )
+      case 'checkup': {
+        const engines = await checkEngines(loadPackage)
+        const ok = engines.every((engine) => engine.ready)
+        const report = {
+          ...Object.fromEntries(engines.map((engine) => [engine.label, engine.status])),
+          'ghostscript (optional, aggressive plans)': 'not used yet',
+        }
+        return done(ok ? 0 : 2, formatCheckup(report, ok, parsed.json))
+      }
       case 'run':
         return await runCommand(parsed.command, parsed.file, parsed.options, ports)
     }
@@ -94,7 +95,7 @@ export async function run(argv: readonly string[], ports: CliPorts): Promise<Run
 
 /** Headings are bold only on a terminal that has not asked for plain text (`NO_COLOR` set and not empty). */
 function wantsBold(ports: CliPorts): boolean {
-  return ports.stdoutIsTerminal === true && (ports.env.NO_COLOR ?? '') === ''
+  return ports.stdoutIsTerminal && (ports.env.NO_COLOR ?? '') === ''
 }
 
 async function runCommand(
@@ -205,7 +206,7 @@ async function runCommand(
     // A refusal is an error message (standard error); with --json it is the object on standard output.
     const refusal = formatSlim(file, result, null, { json: options.json, dryRun })
     const code = exitForCode(result.outcome.reason)
-    return options.json ? done(code, refusal) : { code, output: '', errorOutput: refusal }
+    return options.json ? done(code, refusal) : errorText(code, refusal)
   }
   if (result.output === null) {
     // A kept-original success has nothing to write (and so nothing to name or ask about).
@@ -333,7 +334,11 @@ async function runFolderMode(
 
   // `-o` names one file, so on a folder it is a usage error that points at `--out`.
   if (options.output !== undefined) {
-    return usageFail('-o names one output file — a folder needs --out <dir>', options.json, command)
+    return usageFail(
+      '-o names one output file — a folder needs --out <folder>',
+      options.json,
+      command,
+    )
   }
 
   const engine = await loadEngine()
@@ -751,6 +756,11 @@ function done(code: number, output: string): RunResult {
   return { code, output, errorOutput: '' }
 }
 
+/** A finished result with text for standard error only. */
+function errorText(code: number, text: string): RunResult {
+  return { code, output: '', errorOutput: text }
+}
+
 /** An error: a `diet: ` line on standard error, or with `--json` the error object on standard output. */
 function fail(
   code: number,
@@ -758,7 +768,7 @@ function fail(
   json: boolean,
   extra: Record<string, string> = {},
 ): RunResult {
-  if (!json) return { code, output: '', errorOutput: `diet: ${message}\n` }
+  if (!json) return errorText(code, `diet: ${message}\n`)
   const object = {
     ok: false,
     ...(extra.reason !== undefined ? { reason: extra.reason } : {}),
@@ -773,5 +783,5 @@ function usageFail(message: string, json: boolean, command?: Verb): RunResult {
   if (json) return fail(3, message, true)
   const help =
     command === undefined || command === 'slim' ? 'diet --help' : `diet ${command} --help`
-  return { code: 3, output: '', errorOutput: `diet: ${message}\nRun ${help} to see the options.\n` }
+  return errorText(3, `diet: ${message}\nRun ${help} to see the options.\n`)
 }

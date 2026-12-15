@@ -9,6 +9,7 @@
 import { VERB_COMMANDS } from './spec'
 
 export { run, type RunResult } from './run'
+export type { EnginePackage, PackageLoader } from './engine'
 export { nodePorts, type CliPorts, type PathStat } from './ports'
 export { parseArgs, type Parsed, type Options, type RunCommand } from './args'
 

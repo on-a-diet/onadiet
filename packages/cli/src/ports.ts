@@ -45,7 +45,7 @@ export interface CliPorts {
    * and `CI` to be unset before it asks a question.) */
   readonly interactive: boolean
   /** True iff standard output is a terminal; help prints bold headings only then (and without `NO_COLOR`). */
-  readonly stdoutIsTerminal?: boolean
+  readonly stdoutIsTerminal: boolean
   /** The process environment `run` may read (`CI`, `NO_COLOR`); injected so tests control it. */
   readonly env: Readonly<Record<string, string | undefined>>
   /** Ask one question on standard error and resolve with the typed line, or `null` on end of input or

@@ -61,6 +61,7 @@ function fakePorts(
     staged,
     asked,
     interactive: opts.interactive ?? false,
+    stdoutIsTerminal: false,
     env: {},
     ask: async (question) => {
       asked.push(question)
@@ -205,6 +206,53 @@ describe('diet CLI — usage', () => {
     expect(lower).toContain('image')
     expect(lower).toContain('svg')
     expect(COMMANDS).toContain('checkup')
+  })
+
+  describe('checkup tells the truth about each engine', () => {
+    const failing =
+      (broken: string) =>
+      async (name: string): Promise<unknown> => {
+        if (name === broken) throw new Error('Could not load sharp\nsecond line')
+        return {}
+      }
+
+    it('reports ready for each engine that loads, from the loader it was given', async () => {
+      const seen: string[] = []
+      const res = await run(['checkup'], fakePorts(), async (name) => {
+        seen.push(name)
+        return {}
+      })
+      expect(seen.sort()).toEqual(['@onadiet/image', '@onadiet/pdf', '@onadiet/svg'])
+      expect(res.code).toBe(0)
+      expect(res.output).toContain('pdf (pdf-lib + sharp/mozjpeg): ready')
+      expect(res.output).toContain('image (sharp: jpeg/png/webp/avif): ready')
+      expect(res.output).toContain('svg (svgo): ready')
+    })
+
+    it('names the engine that cannot load and why, still checks the others, and exits 2', async () => {
+      const res = await run(['checkup'], fakePorts(), failing('@onadiet/image'))
+      expect(res.code).toBe(2)
+      expect(res.errorOutput).toBe('')
+      expect(res.output).toContain(
+        'image (sharp: jpeg/png/webp/avif): not available: Could not load sharp\n',
+      )
+      expect(res.output).not.toContain('second line')
+      expect(res.output).toContain('pdf (pdf-lib + sharp/mozjpeg): ready')
+      expect(res.output).toContain('svg (svgo): ready')
+    })
+
+    it('says the same in --json: ok false, each engine with its status', async () => {
+      const res = await run(['checkup', '--json'], fakePorts(), failing('@onadiet/svg'))
+      expect(res.code).toBe(2)
+      expect(JSON.parse(res.output)).toMatchObject({
+        ok: false,
+        action: 'checkup',
+        engines: {
+          'svg (svgo)': 'not available: Could not load sharp',
+          'pdf (pdf-lib + sharp/mozjpeg)': 'ready',
+        },
+      })
+    })
   })
 })
 

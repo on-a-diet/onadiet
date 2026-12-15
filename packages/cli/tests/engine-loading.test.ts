@@ -39,13 +39,20 @@ describe('the engine loads only for a command that slims or reads a file', () =>
     ['command help', ['check', '--help']],
     ['version', ['--version']],
     ['completion', ['completion', 'zsh']],
-    ['checkup', ['checkup']],
     ['a usage error', ['--nope']],
     ['check (stat only)', ['check', 'a.svg', '--max', '1mb']],
     ['folder weigh (stat only)', ['weigh', 'pics']],
   ])('%s loads no codec', async (_name, argv) => {
     await freshRun(argv, { 'a.svg': svg, 'pics/a.svg': svg })
     expect(loaded).toEqual([])
+  })
+
+  it('checkup loads each engine package, to report whether it can', async () => {
+    const res = await freshRun(['checkup'])
+    expect(res.code).toBe(0)
+    expect(loaded).toEqual(
+      expect.arrayContaining(['@onadiet/pdf', '@onadiet/image', '@onadiet/svg']),
+    )
   })
 
   it('control: slimming a file loads the adapters and the codecs', async () => {
