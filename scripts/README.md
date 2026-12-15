@@ -42,6 +42,18 @@ works:
 | `@onadiet/image` | `imageAdapter`, `sniffImageFormat`, `sharpImageCodec`, `IMAGE_ADAPTER_KIND`             | Adapter kind is `image`; `detect` accepts PNG magic bytes; `sniffImageFormat` of a JPEG header is `jpeg`.                                  |
 | `@onadiet/svg`   | `svgAdapter`, `looksLikeSvg`, `optimizeSvg`, `configForPlan`                            | Adapter kind is `svg`; `detect` accepts `<svg `; `detect` rejects `%PDF` (no false positive).                                              |
 
+It also runs the built `diet` binary (`packages/cli/bin/diet.js`) three ways:
+
+| Check        | What it proves                                                                                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Streams      | `--version` prints the package version on standard output and nothing on standard error; `completion fish` exits 3 with empty standard output.                                                                   |
+| Lazy loading | `diet --version` imports none of `sharp`, `pdf-lib` or `svgo`, and `diet weigh <svg file>` imports all three (the control that proves the recorder sees them). It reads what was imported, not how long it took. |
+| Closed pipe  | `diet --help` whose standard output is closed before the first write exits 0 with nothing on standard error, so no `write EPIPE` stack trace.                                                                    |
+
+The lazy-loading check runs the binary with `node --import scripts/record-imports.mjs`. That file is a Node loader
+that appends every module specifier to a log file named by the `ONADIET_IMPORT_LOG` environment variable; one file
+serves as both the `--import` preload (which registers it) and the loader's `resolve` hook.
+
 The script itself is dependency-free CommonJS (it builds its sample bytes with `Uint8Array.of`, not `Buffer`).
 
 ### What it exercises

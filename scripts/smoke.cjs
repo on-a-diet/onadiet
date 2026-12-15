@@ -5,8 +5,9 @@
  * the dist files). Guards a broken exports map or a CJS/ESM interop regression before it can ship.
  * Run via `pnpm smoke` (after build) or in CI after the build step.
  */
-const { spawnSync } = require('node:child_process')
-const { readFileSync } = require('node:fs')
+const { spawn, spawnSync } = require('node:child_process')
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -46,9 +47,68 @@ async function checkCli(label, mod) {
     throw new Error(`${label}: cli usage error is not on standard error`)
 }
 
+const bin = join(__dirname, '../packages/cli/bin/diet.js')
+
+/** The codec packages a command that never reads a file must not load (they cost about 0.3 s). */
+const CODECS = ['sharp', 'pdf-lib', 'svgo']
+
+/** Run the built `diet` with every import recorded; returns the specifiers it imported and its status. */
+function importsOf(args) {
+  const dir = mkdtempSync(join(tmpdir(), 'diet-smoke-'))
+  const log = join(dir, 'imports.log')
+  try {
+    writeFileSync(log, '')
+    const result = spawnSync(
+      process.execPath,
+      ['--import', join(__dirname, 'record-imports.mjs'), bin, ...args],
+      { encoding: 'utf8', env: { ...process.env, ONADIET_IMPORT_LOG: log } },
+    )
+    return { status: result.status, imports: readFileSync(log, 'utf8').split('\n') }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** The built bundle loads its codecs lazily: `--version` loads none, and reading a file does (the control). */
+function checkLazyLoading() {
+  const version = importsOf(['--version'])
+  if (version.status !== 0) throw new Error('bin: diet --version failed under the import recorder')
+  if (!version.imports.some((name) => name.includes('index.js')))
+    throw new Error('bin: the import recorder saw nothing (control failed)')
+  const loaded = CODECS.filter((codec) => version.imports.includes(codec))
+  if (loaded.length > 0)
+    throw new Error(`bin: diet --version loaded ${loaded.join(', ')}; codecs must load lazily`)
+
+  const dir = mkdtempSync(join(tmpdir(), 'diet-smoke-'))
+  try {
+    const svg = join(dir, 'a.svg')
+    writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>')
+    const weigh = importsOf(['weigh', svg])
+    if (weigh.status !== 0 || !CODECS.every((codec) => weigh.imports.includes(codec)))
+      throw new Error('bin: diet weigh <file> did not load the codecs (control failed)')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** A reader that closes its end at once (`diet --help | true`) is not an error: no stack trace, same exit code. */
+function checkClosedPipe() {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [bin, '--help'], { stdio: ['ignore', 'pipe', 'pipe'] })
+    let stderr = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    child.stdout.destroy() // the reader goes away before the first byte is written
+    child.on('close', (code) => {
+      if (code !== 0 || stderr !== '')
+        reject(new Error(`bin: diet --help into a closed pipe exited ${code} with: ${stderr}`))
+      else resolve()
+    })
+  })
+}
+
 /** The installed `diet` binary writes each stream where the result says. */
 function checkBin() {
-  const bin = join(__dirname, '../packages/cli/bin/diet.js')
   const version = spawnSync(process.execPath, [bin, '--version'], { encoding: 'utf8' })
   if (version.status !== 0 || version.stdout !== `${cliVersion}\n` || version.stderr !== '')
     throw new Error('bin: diet --version is wrong')
@@ -119,6 +179,8 @@ async function main() {
   await checkSvg('import', svgEsm)
 
   checkBin()
+  checkLazyLoading()
+  await checkClosedPipe()
 
   // touch pathToFileURL so the import above is unmistakably real Node ESM, not bundler magic
   void pathToFileURL(__filename)
