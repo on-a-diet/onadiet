@@ -86,8 +86,8 @@ Interpret it like this:
   file is already under the target); the original is untouched and nothing new was
   written. Say so plainly — don't claim a saving.
 - **`ok: true` with `inputBytes`/`outputBytes`** → a real slim. Report `savedPercent`
-  (already computed, one decimal) and `output` (where it landed; `null` on a
-  `--plan`/dry-run). `method` is a short human-readable description of what it did.
+  (already computed, one decimal) and `output` (where it landed; `null` for the
+  `diet plan` dry run). `method` is a short human-readable description of what it did.
 
 Never claim a saving unless the receipt shows `outputBytes` below `inputBytes`.
 
@@ -106,7 +106,7 @@ A folder run reports per-file results plus totals — the overall before/after l
   "ok": true,
   "action": "slim",
   "input": "./assets",
-  "output": "./assets",
+  "output": "/path/to/assets-balanced-diet",
   "files": [
     {
       "path": "photo.jpg",

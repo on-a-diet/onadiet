@@ -133,8 +133,15 @@ Deferred from the review of this change (2026-12-15), all low:
 - _low_ · one engine package that fails to load (a broken `sharp` install) blocks every format, and the error gives no
   hint to reinstall; `diet checkup` now names the failing engine. Load only the adapter the input needs, and add the
   hint, with the next engine-loading change.
-- _low_ · `--out` to a missing folder fails with `cannot write` for one file; already logged below, to be fixed with
-  the next output change.
+- _low_ · with `sharp` broken, `diet checkup` reports `svg: ready` although slimming an SVG fails too, because every
+  engine loads together. It still exits 2. Fix with the same engine-loading change.
+- _low_ · the signed-PDF refusal tells a CLI user to "pass allowSigned", the library option; it should name `--force`.
+  Fix with the next message pass.
+- _low_ · a corrupt PDF shows a raw internal error ("Cannot read properties of undefined"). Give it a plain message
+  with the next message pass.
+- _low_ (docs) · the Skill and the folders guide say form PDFs are refused; a form PDF is slimmed and keeps its fields.
+  Check which is intended, then make the docs match.
+- _low_ (docs) · the Skill does not say which version it needs; `-o` and stopping on an existing output need 0.3.0.
 
 **Shell tab completion, shipped.** `diet completion <zsh|bash>` prints a completion script generated from one
 declarative CLI spec (`packages/cli/src/spec.ts`: verbs, flags, value kinds, descriptions, applicable verbs). A
@@ -739,8 +746,6 @@ asked when `CI` is set. **Deferred:**
   message. Fix with the next output change.
 - _low_ · messages show a path as the user typed it in some places and absolute in others (default folders are
   absolute). Still open after the help-screen change.
-- _low_ · `--out` to a missing folder fails with an unhelpful `cannot write` for one file (before this change too).
-  Fix with the next output change.
 - _low_ · `stat` on the ports overlaps `size` and `isDirectory`. Fold them together in a ports cleanup.
 - _low_ · two in-memory fakes exist in the tests (`tests/index.test.ts` and `tests/fake-ports.ts`). Merge them into
   `fake-ports`.

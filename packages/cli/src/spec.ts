@@ -237,14 +237,14 @@ export const FLAGS: readonly FlagSpec[] = [
   {
     names: ['--copy-unknown'],
     value: NONE,
-    description: 'copy files diet cannot slim (the default)',
+    description: 'copy files of other types into the output (the default)',
     verbs: SLIM_PLAN,
     group: 'folders',
   },
   {
     names: ['--no-copy-unknown'],
     value: NONE,
-    description: 'leave out files diet cannot slim',
+    description: 'leave out files of other types',
     verbs: SLIM_PLAN,
     group: 'folders',
   },
@@ -266,7 +266,7 @@ export const FLAGS: readonly FlagSpec[] = [
   {
     names: ['--max-input'],
     value: SIZE,
-    description: 'a larger file is skipped in a folder, and refused when given alone',
+    description: 'slimming a folder skips a larger file; a larger file given alone is refused',
     verbs: READERS,
     group: 'safety',
   },

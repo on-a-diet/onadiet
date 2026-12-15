@@ -60,15 +60,15 @@ Folders
                        commas
   --exclude <glob>     skip files matching these globs; separate several with
                        commas
-  --copy-unknown       copy files diet cannot slim (the default)
-  --no-copy-unknown    leave out files diet cannot slim
+  --copy-unknown       copy files of other types into the output (the default)
+  --no-copy-unknown    leave out files of other types
   --concurrency <n>    files to slim at once, or auto
 
 Safety and speed
   --force              allow a signed PDF (slimming it breaks its signature) and
                        drop the quality floors
-  --max-input <size>   a larger file is skipped in a folder, and refused when
-                       given alone
+  --max-input <size>   slimming a folder skips a larger file; a larger file
+                       given alone is refused
   --timeout <ms>       stop after this long: one limit for the whole run, not
                        per file
   --fast               one encode at the plan quality, no size search
@@ -184,7 +184,9 @@ describe('help screens', () => {
     expect(screen).toContain('replacing it if it exists (never the input)')
     expect(screen).toContain('slimming it breaks its signature) and drop the quality floors')
     expect(screen).toContain('one limit for the whole run, not per file')
-    expect(screen).toContain('skipped in a folder, and refused when given alone')
+    expect(screen).toContain(
+      'slimming a folder skips a larger file; a larger file given alone is refused',
+    )
     expect(screen).toContain('keep (default) keeps the format, except for keto and crash')
     expect(screen).toContain('auto tries webp and avif')
     expect(screen).toContain('only files matching these globs; separate several with commas')

@@ -97,15 +97,20 @@ frozen history up to 0.1.1; new entries go here.
   `ready` without trying, and exit `0`), and `--json` carries the same statuses with `ok: false`. A script that
   gates on `diet checkup` now fails when a codec such as `sharp` is broken, which is the point. Ghostscript is still
   listed as `not used yet`.
-- **`onadiet`, `@onadiet/pdf`:** PDFs whose images were being taken below those resolutions now save less. On the
-  repository's 9 MB test deck, `balanced` saves about 37% (was about 47%), `lowcarb` about 6% (was about 10%) and
-  `keto` about 48% (was about 59%); `crash` is unchanged at about 64%. `--force` (a floorless request) lifts the
-  readability floor too, and a target that a floor blocks now names the floors that bound.
+- **`onadiet`, `@onadiet/pdf` (breaking for size targets):** PDFs whose images were being taken below those resolutions
+  now save less. On the repository's 9 MB test deck, `balanced` saves about 37% (was about 47%), `lowcarb` about 6%
+  (was about 10%) and `keto` about 48% (was about 59%); `crash` is unchanged at about 64%. So a `--to` or `--to-each`
+  target that a plan reached before can now be refused: one file exits `1` with nothing written, and a folder run
+  copies that file through and flags it. `--to-total` may pick a stronger plan to fit. To go smaller, use
+  `--plan keto` or `--plan crash`, raise the target, or pass `--force`, which lifts the readability floor as well as
+  the quality floor. The error names the floors that blocked the target.
 - **`@onadiet/pdf`:** a JPEG whose `/Width` or `/Height` disagrees with its own pixels is left untouched on every
   plan.
 
 ### Fixed
 
+- **`onadiet`:** `--out <folder>` for one file creates the folder when it does not exist, as a folder run does. It
+  failed with `cannot write` before.
 - **`onadiet`:** a folder run whose output folder contains the input (`diet pics --out .` with a `pics/pics/`
   folder present) wrote over the input's own files. It is now refused with exit `4`, like an output inside the input.
 - **`onadiet`:** the checks that keep an output away from the input now look where a path really leads, through
