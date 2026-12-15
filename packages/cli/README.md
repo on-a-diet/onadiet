@@ -22,6 +22,7 @@ default, and it tells you exactly what it did._
 - [Install](#install)
 - [Quick start](#quick-start)
 - [Commands](#commands)
+- [Help and version](#help-and-version)
 - [Tab completion](#tab-completion)
 - [Options](#options)
 - [Worked examples](#worked-examples)
@@ -116,7 +117,15 @@ Full walkthrough:
 | `diet completion <zsh or bash>`              | Print a tab-completion script for your shell to stdout. No shell, or an unknown one, exits 3. A file named `completion` slims via `diet ./completion`.                                                    | nothing                    |
 | `diet checkup`                               | Lists the built-in engines (PDF, image, SVG) as `ready` and notes that Ghostscript is not used yet. The list is fixed; it does not probe the machine.                                                     | nothing                    |
 
-`diet --help` (or `-h`, or no arguments) prints the usage text and exits 0.
+## Help and version
+
+`diet --help` (or `-h`, or no arguments) prints one screen of at most 80 columns, grouped as usage, commands,
+plans (from least to most saving, each with its meaning), targets, `check` budgets, output, folders, safety and
+speed, examples and a footer. `diet <command> --help` prints that command's usage, only the options that apply to
+it (with every alias) and one example; `diet <file> --help` prints the main screen. `--help` wins over any other
+mistake on the line. Headings are bold only when standard output is a terminal and `NO_COLOR` is unset or empty.
+`diet --version` (or `-v`) prints the package version, which is read from `package.json` when the bundle is built.
+Neither loads the PDF, image or SVG engines.
 
 ## Tab completion
 
@@ -157,7 +166,8 @@ It completes the commands, the options for the command you are typing, `--plan` 
 | `--max-input <size>`                             | weigh (single file) / slim / plan | Fail fast on any file larger than this, checked by `stat` before the file is read. A folder slim or plan skips it with a reason; a single file exits 2. `check` and folder `weigh` ignore it. |
 | `--timeout <ms>`                                 | slim / plan                       | One wall-clock deadline for the whole run. A single file writes nothing; a folder stops and marks the rest `aborted`. Exits 2.                                                                |
 | `--json`                                         | everything                        | Machine-readable output on stdout.                                                                                                                                                            |
-| `--help`, `-h`                                   | everything                        | Usage text.                                                                                                                                                                                   |
+| `--help`, `-h`                                   | everything                        | Help; with a command, that command's help.                                                                                                                                                    |
+| `--version`, `-v`                                | everything                        | Print the version and exit 0.                                                                                                                                                                 |
 
 Sizes accept decimal units (`kb`, `mb`, `gb`, `tb`), binary units (`kib`, `mib`, `gib`) and bare bytes.
 
@@ -324,7 +334,7 @@ folder then holds.
 | `3`  | Invalid usage: unknown option, missing value, bad size, bad `--plan` or `--format`, conflicting flags.                                                                                                                                                                                     |
 | `4`  | Unsafe operation blocked: signed PDF without `--force`, would overwrite the original, `--out` is a symlink or lies inside the input folder.                                                                                                                                                |
 
-The bin sets `process.exitCode` and lets stdout flush, so piped output is never truncated.
+The bin sets `process.exitCode` and lets the streams flush, so piped output is never truncated.
 
 ### How engine error codes map to exit codes
 
@@ -347,18 +357,22 @@ human reason), and `ABORTED` becomes `skipped`. One bad file never aborts the ru
 
 ## What you see when something goes wrong
 
-Human mode prints `diet: <message>` to stdout. With `--json`, run-time errors print
-`{"ok": false, "error": "<message>"}`, and a refused slim prints
+Human mode prints `diet: <message>` to standard error and leaves standard output empty. With `--json`, run-time
+errors print `{"ok": false, "error": "<message>"}` on standard output (and standard error stays empty), and a
+refused slim prints
 `{"ok": false, "action": "slim", "file": "<file>", "reason": "<CODE>", "detail": "<detail>"}` (`action` is
-`plan` on a dry run). Argument (usage) errors, exit 3, are always text, even with `--json`: the `diet: <message>`
-line followed by the usage text.
+`plan` on a dry run). A usage error (exit 3) is the `diet: <message>` line plus `Run diet --help to see the options.` (or
+`Run diet <command> --help ...` when the command is known), not the whole help screen; with `--json` it is the
+object `{"ok": false, "error": "<message>"}`. A refused slim of one file in human mode is its
+`<file>: <CODE> — <detail>` line on standard error. A receipt, a `check` verdict and a folder report stay on
+standard output.
 
 `diet weigh` prints engine errors as `diet: <detail>` (exit 2), not as `<file>: CODE — detail`; that
 two-part form belongs to a refused slim or plan.
 
 | Situation                                                                         | Message (abridged)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Exit |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| Unknown option / missing file / extra argument                                    | `diet: unknown option "--x"`, `diet: no file given.`, `diet: unexpected argument "..."` followed by the usage text                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 3    |
+| Unknown option / missing file / extra argument                                    | `diet: unknown option "--x"`, `diet: no file given.`, `diet: unexpected argument "..."`, each followed by the `Run diet --help to see the options.` line                                                                                                                                                                                                                                                                                                                                                                                                                     | 3    |
 | Size flag without a valid size                                                    | `diet: --to needs a size (e.g. 5mb, 500kb).`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 3    |
 | Other bad option values                                                           | `diet: --timeout needs a positive whole number of milliseconds (e.g. 5000).`, `diet: --max-input needs a positive size (e.g. 50mb).`, `diet: --include needs a glob (e.g. "*.jpg,**/vendor/**").` (same for `--exclude`), `diet: --concurrency needs a number (e.g. 4) or "auto".`, `diet: --concurrency must be a non-negative integer or "auto".`, `diet: --out needs a directory.`, `diet: -o needs a file name.`, `diet: --format must be one of: keep, auto, jpeg, png, webp, avif.`, `diet: weigh needs a file.` (same for `plan`, `check`) followed by the usage text | 3    |
 | `-o` with `--out`                                                                 | `diet: use -o <file> OR --out <dir>, not both`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 3    |
@@ -409,28 +423,32 @@ const result = await run(['weigh', 'report.pdf', '--json'], nodePorts)
 console.log(result.code, result.output) // 0 and a JSON string
 ```
 
-`run(argv, ports)` never rejects: it always resolves to `{ code, output }`. All filesystem access goes through
-the injected `CliPorts` object (`nodePorts` is the real one; it also carries `interactive`, `env`, `ask` and `stat`, which a custom implementation must supply, so a test scripts a person's answers and the environment), which is how the tests drive the whole CLI with
-in-memory fakes. `PathStat` (the result of `stat`) is exported. Also exported: `parseArgs`, `HELP`, `COMMANDS`, and everything from `@onadiet/core`. To embed
+`run(argv, ports)` never rejects: it always resolves to `{ code, output, errorOutput }`: write `output` to standard output and `errorOutput` to
+standard error. All filesystem access goes through
+the injected `CliPorts` object (`nodePorts` is the real one; it also carries `interactive`, `stdoutIsTerminal`, `env`, `ask` and `stat`, which a custom implementation must supply, so a test scripts a person's answers and the environment), which is how the tests drive the whole CLI with
+in-memory fakes. `PathStat` (the result of `stat`) is exported. Also exported: `parseArgs`, `COMMANDS`, and everything from `@onadiet/core`. To embed
 only the engine, depend on [`@onadiet/core`](https://www.npmjs.com/package/@onadiet/core) and an adapter
 instead.
 
 ## How it is built
 
-| File                | Responsibility                                                                                                                                                                              |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bin/diet.js`       | The executable. Calls `run(process.argv.slice(2), nodePorts)`, sets `process.exitCode`, writes the output.                                                                                  |
-| `src/args.ts`       | Pure argv parser producing a typed command or a usage error, including every flag-conflict check.                                                                                           |
-| `src/spec.ts`       | The declarative description of the CLI: verbs, every flag with its aliases, value kind, description and the verbs it applies to. Pure data.                                                 |
-| `src/completion.ts` | Generates the zsh and bash completion scripts from the spec. Static text; nothing from the user's input reaches it.                                                                         |
-| `src/run.ts`        | Dispatch, adapter selection by sniffing the bytes (PDF, then image, then SVG), the never-overwrite guard, the `--to-total` plan sweep, and the engine-code to exit-code map.                |
-| `src/folder.ts`     | The tree walk and the two-phase folder run: decide in parallel (bounded pool), then commit serially in sorted order so the output is identical whatever the concurrency.                    |
-| `src/ports.ts`      | The only filesystem and terminal contact: read, atomic write, stat, readdir, staged temp files, identity comparison, `interactive`, `env` and `ask` (readline, question on standard error). |
-| `src/names.ts`      | Pure output names: the plan in the default name, the `-2`, `-3` renames, the `today 09:41` wording.                                                                                         |
-| `src/output.ts`     | The existence check and the question: what counts as a clash, who can be asked, `r` / `n` / `c`, and what `plan` says a real run would do.                                                  |
-| `src/guards.ts`     | The refusals that protect the input: an output that is the input, inside it, around it, or a symlink.                                                                                       |
-| `src/deadline.ts`   | The `--timeout` clock, paused while a question waits for a person.                                                                                                                          |
-| `src/format.ts`     | Pure receipt formatting for human text and `--json`.                                                                                                                                        |
+| File                | Responsibility                                                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bin/diet.js`       | The executable. Calls `run(process.argv.slice(2), nodePorts)`, sets `process.exitCode`, writes `output` to standard output and `errorOutput` to standard error.                                              |
+| `src/args.ts`       | Pure argv parser producing a typed command or a usage error, including every flag-conflict check.                                                                                                            |
+| `src/spec.ts`       | The declarative description of the CLI: verbs, every flag with its aliases, value kind, description and the verbs it applies to. Pure data.                                                                  |
+| `src/help.ts`       | Renders the main help screen and each command's screen from the spec: sections, aligned columns, bold headings when asked. Pure; the 80-column limit is tested.                                              |
+| `src/engine.ts`     | Loads the PDF, image and SVG adapters on demand (dynamic import), so commands that never slim a file do not pay for sharp, pdf-lib and svgo.                                                                 |
+| `src/version.ts`    | The package version, taken from `package.json` at build time.                                                                                                                                                |
+| `src/completion.ts` | Generates the zsh and bash completion scripts from the spec. Static text; nothing from the user's input reaches it.                                                                                          |
+| `src/run.ts`        | Dispatch, the stream each result goes to, adapter selection by sniffing the bytes (PDF, then image, then SVG), the never-overwrite guard, the `--to-total` plan sweep, and the engine-code to exit-code map. |
+| `src/folder.ts`     | The tree walk and the two-phase folder run: decide in parallel (bounded pool), then commit serially in sorted order so the output is identical whatever the concurrency.                                     |
+| `src/ports.ts`      | The only filesystem and terminal contact: read, atomic write, stat, readdir, staged temp files, identity comparison, `interactive`, `env` and `ask` (readline, question on standard error).                  |
+| `src/names.ts`      | Pure output names: the plan in the default name, the `-2`, `-3` renames, the `today 09:41` wording.                                                                                                          |
+| `src/output.ts`     | The existence check and the question: what counts as a clash, who can be asked, `r` / `n` / `c`, and what `plan` says a real run would do.                                                                   |
+| `src/guards.ts`     | The refusals that protect the input: an output that is the input, inside it, around it, or a symlink.                                                                                                        |
+| `src/deadline.ts`   | The `--timeout` clock, paused while a question waits for a person.                                                                                                                                           |
+| `src/format.ts`     | Pure receipt formatting for human text and `--json`.                                                                                                                                                         |
 
 ### How naming, the existence check and the question connect
 
@@ -472,39 +490,63 @@ question through a real pseudo-terminal (`tests/integration/output-question.inte
 standard `pty` module; it is skipped locally without python3 and fails on CI). The pty test clears `CI` for the
 child, since a build server is never asked, and has a case that sets it.
 
-### How the spec, the parser and completion connect
+### How the spec, the parser, completion and help connect
 
 ```
-                    src/spec.ts
-        (verbs, flags, value kinds, descriptions)
-              |                         |
-   generates  |                         |  checked against
-              v                         v
-     src/completion.ts            src/args.ts
-   (zsh and bash scripts)     (the real argv parser)
-              |                         ^
-              v                         |
-   diet completion <shell>      tests/spec.test.ts
-   prints to stdout             (fails if a flag is in only one)
+                         src/spec.ts
+   (verbs, flags and aliases, value kinds, one-line descriptions,
+    help groups, plan meanings, usage lines, examples)
+          |                    |                      |
+ generates|           generates|                      | checked against
+          v                    v                      v
+   src/completion.ts      src/help.ts            src/args.ts
+   (zsh, bash scripts)    (main screen and       (the real argv parser)
+          |                one per command)            ^
+          v                    |                       |
+ diet completion <shell>       v                tests/spec.test.ts
+   prints to stdout      diet --help             (fails if a flag is
+                         diet <command> --help    in only one)
 ```
 
 The parser is what decides which flags `diet` accepts; the spec describes them for everything else. A test checks
 both directions: every flag in the spec is accepted by the parser, and every flag the parser compares an argument
 against is in the spec. Adding a flag means adding it to the parser and to the spec in the same change, or that test
-fails and names it. Enum values (`--plan`, `--format`) and the command names come from the single lists the engine
-and parser already use, so they are not retyped.
+fails and names it. Help lists a flag where its spec entry says (group, applicable verbs, aliases, value name) and
+prints its description, so a new flag shows up in `--help`, in the command's help and in completion with no further
+edit; a test keeps every help line within 80 columns, so a description must stay within 46 characters. The
+plans in help come from the engine's plan list, ordered by their quality floors, with a one-line meaning per plan
+that the type checker requires. Enum values (`--plan`, `--format`) and the command names come from the single
+lists the engine and parser already use, so they are not retyped.
+
+### How a result reaches the terminal
+
+```
+ argv ──► parseArgs ──► help / version / usage error / completion / checkup
+              |                  (no engine loaded: the answer is already known)
+              v
+        run command ──► loadEngine() ──► adapters (sharp, pdf-lib, svgo)
+              |
+              v
+        RunResult { code, output, errorOutput }
+              |
+   bin/diet.js ──► output      ──► standard output   (receipts, reports, help)
+               └─► errorOutput ──► standard error    (why nothing was done)
+```
+
+With `--json` an error is the JSON object in `output`, so a script reads one stream. `stat`-only commands (`check`,
+folder `weigh`) do not load the engine either.
 
 ## What watches it
 
 All in the repository's CI (`.github/workflows/ci.yml`):
 
-| Check                                                                          | What it guards in the CLI                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm run lint`, `format:check`, `typecheck`                                   | Style, formatting and types. `lint:arch` also keeps the dependency direction (core never imports the CLI or adapters).                                                                                       |
-| `pnpm run test` (vitest, `packages/cli/tests`)                                 | Unit tests for the argument parser, the folder runner, the ports, and the whole `run` flow against in-memory fakes, including the exit-code mapping. Runs on Node 22 and 24.                                 |
-| `pnpm run build` then `pnpm run smoke`                                         | The built `onadiet` package loads by name under `import` and `require`, exports `run` and `nodePorts`, and `run(['--help'])` returns exit 0.                                                                 |
-| Pseudo-terminal test (`tests/integration/output-question.integration.test.ts`) | The question for an existing output at a real terminal: `r`, `n` then Enter, `c` and Ctrl-C, the folder question, and no question under `CI`, on the built CLI. Runs in the integration job.                 |
-| Golden-corpus integration job                                                  | The CLI folder corpus slims real files end to end through the CLI on every pull request (`packages/cli/tests/integration`). It is also what exercises the PDF adapter on PRs that do not touch the PDF path. |
+| Check                                                                          | What it guards in the CLI                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm run lint`, `format:check`, `typecheck`                                   | Style, formatting and types. `lint:arch` also keeps the dependency direction (core never imports the CLI or adapters).                                                                                                                                                                                                               |
+| `pnpm run test` (vitest, `packages/cli/tests`)                                 | Unit tests for the argument parser, the folder runner, the ports, and the whole `run` flow against in-memory fakes, including the exit-code mapping. Runs on Node 22 and 24.                                                                                                                                                         |
+| `pnpm run build` then `pnpm run smoke`                                         | The built `onadiet` package loads by name under `import` and `require`, exports `run` and `nodePorts`, and `run(['--help'])` returns exit 0. In both bundles `--version` equals `package.json`'s version and a usage error leaves standard output empty; the `diet` binary exits 3 with empty standard output for `completion fish`. |
+| Pseudo-terminal test (`tests/integration/output-question.integration.test.ts`) | The question for an existing output at a real terminal: `r`, `n` then Enter, `c` and Ctrl-C, the folder question, and no question under `CI`, on the built CLI. Runs in the integration job.                                                                                                                                         |
+| Golden-corpus integration job                                                  | The CLI folder corpus slims real files end to end through the CLI on every pull request (`packages/cli/tests/integration`). It is also what exercises the PDF adapter on PRs that do not touch the PDF path.                                                                                                                         |
 
 A separate performance test (`pnpm run test:perf`, `packages/cli/tests/perf`) exists for folder throughput; CI
 does not run it. To run the CLI unit tests locally: `pnpm --filter onadiet test`.

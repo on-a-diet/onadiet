@@ -48,7 +48,7 @@ Single file:
 
 **Folder runs use a different top-level shape:** `{ ok, action, input, output, files[], totals }`. Overall before/after lives in `totals` (`inputBytes` / `outputBytes` / `savedBytes` / `savedPercent`, plus a `files` count and `slimmed` / `copied` / `kept` / `refused` / `skipped` / `failed` tallies; `failed` counts skipped files that could not be read, staged or written, a subset of `skipped`). Each `files[]` entry carries `path`, its `action` — `slimmed` · `copied` · `kept` · **`refused`** (original passed through untouched — e.g. a signed/encrypted PDF or an infeasible per-file target) · `skipped` — plus `inputBytes` / `outputBytes` / `outputPath` (and `method` when slimmed). A skipped entry with `failed: true` could not be read, staged or written (or is a directory that could not be listed); **any such entry makes the run exit `2` with `ok: false`, though the other files were still written** — so in a folder run `ok: false` with `totals.failed > 0` does not mean nothing was written.
 
-Malformed-usage errors are **not** JSON — they print help text and exit `3`. Check the exit code before parsing.
+With `--json`, every error (usage errors included) is `{ "ok": false, "error": "..." }` on stdout. Without `--json`, errors are text on stderr and stdout is empty. Check the exit code before parsing.
 
 ## Safety invariants (always hold)
 

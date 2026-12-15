@@ -10,6 +10,16 @@ frozen history up to 0.1.1; new entries go here.
 
 ### Added
 
+- **`onadiet`:** a readable `diet --help`, rendered from the same description of the CLI as the parser and tab
+  completion, so it cannot drift from them. Bare `diet`, `-h` and `--help` print a screen of at most 80 columns,
+  grouped into usage, commands, plans (from least to most saving, each with its meaning), targets, check budgets,
+  output, folders, safety and speed, examples and a footer. `diet <command> --help` (`weigh`, `plan`, `check`,
+  `checkup`, `completion`) prints that command's usage, only the options that apply to it with all their aliases,
+  and one example; `diet <file> --help` prints the main screen. Headings are bold only when standard output is a
+  terminal and `NO_COLOR` is unset or empty. `-v, --version` prints the package version and exits 0 (it was a usage
+  error). Help, version, completion and usage errors no longer load the PDF, image and SVG engines, so they
+  answer in about 0.05 s instead of about 0.3 s (measured: `diet --version` on one machine).
+
 - **`onadiet`:** `-o, --output <file>` names the single-file output exactly and replaces it if it exists (a usage
   error on a folder, and with `--out` together). The default output (`report-balanced-diet.pdf`, or a same-named
   file inside `--out`) is never replaced silently: a person at a terminal is asked `Replace it, rename the new
@@ -18,7 +28,7 @@ frozen history up to 0.1.1; new entries go here.
   A folder asks once, before slimming: about the default folder `photos-balanced-diet/` when it exists, or, for
   `--out <dir>`, about the files in `<dir>` with the same names as files diet would write (`n` suggests `<dir>-2`).
   A format switch that later lands on an existing file the answer did not cover is skipped, never replaced. The
-  question is on standard error; the stop and cancel messages are printed with the other messages, exit `4`. With
+  question is on standard error, and so are the stop and cancel messages (exit `4`). With
   `--json` the error gains `"reason": "OUTPUT_EXISTS"` and the `output` path, and a success receipt's `output` is
   the file actually written. `diet plan` shows the name a real run would write and what it would do when something
   is there (`ask`, `stop`, `replace it`, `write into it`), and refuses what a real run refuses. The `--timeout`
@@ -40,6 +50,18 @@ frozen history up to 0.1.1; new entries go here.
   it, not only between encodes.
 
 ### Changed
+
+- **`onadiet` (breaking for embedders):** error messages go to standard error and standard output stays empty:
+  usage errors, processing errors, a refusal to slim a file (a signed PDF, an infeasible target), the
+  already-exists stop and a cancelled question. With `--json` the error object stays on standard output, since it is
+  the machine-readable result. `diet completion fish` exits 3 with nothing on standard output, so
+  `source <(diet completion fish)` can never run text as shell code. A report (a receipt, a `check` verdict, a
+  folder manifest) is still printed on standard output. A usage error is the message plus one line,
+  `Run diet --help to see the options.` (or `diet <command> --help`), not the whole help screen, and with `--json`
+  it is a JSON object like any other error. For library users, `run` resolves to `{ code, output, errorOutput }`:
+  write `output` to standard output and `errorOutput` to standard error (the `diet` binary does), `HELP` is removed
+  (the screens come from the spec), `Parsed` gains `{ kind: 'version' }`, `help` carries the command and
+  `usage-error` carries `command` and `json`, and `CliPorts` gains an optional `stdoutIsTerminal`.
 
 - **`onadiet` (breaking below 1.0):** the default output name now carries the plan, always: `report.pdf` becomes
   `report-balanced-diet.pdf` (was `report.diet.pdf`), `--plan keto` gives `report-keto-diet.pdf`, an image that

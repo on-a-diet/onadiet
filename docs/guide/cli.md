@@ -7,6 +7,8 @@ The `diet` command puts your files on a diet — it slims PDFs, images, and whol
 - [The command](#the-command)
 - [Simple mode](#simple-mode)
 - [Commands](#commands)
+- [Help and version](#help-and-version)
+- [Where messages go](#where-messages-go)
 - [Diet plans](#diet-plans)
 - [Targets](#targets)
 - [Options](#options)
@@ -18,7 +20,7 @@ The `diet` command puts your files on a diet — it slims PDFs, images, and whol
 
 ## The command
 
-The binary is `diet` (with an `onadiet` alias), installed from the `onadiet` package. Every command accepts `--json`, which prints a stable machine-readable object on stdout and keeps logs on stderr — so `diet` drops cleanly into pipelines, CI, and scripts.
+The binary is `diet` (with an `onadiet` alias), installed from the `onadiet` package. Every command except `completion` accepts `--json`, which prints a stable machine-readable object on stdout, and errors go to stderr (with `--json`, the error object is on stdout too) — so `diet` drops cleanly into pipelines, CI, and scripts.
 
 ## Simple mode
 
@@ -98,9 +100,46 @@ The slim/analyze verbs share a common set of options. The highlights below cover
 **Safety and output**
 
 - `--force` / `--allow-signed` — proceed on a signed PDF even though doing so invalidates the signature (blocked by default; exit `4`). `--force` also drops the quality floors: the SSIM floor goes to `0` and a PDF's readability floor is lifted.
-- `--json` — emit a stable JSON object on stdout (logs stay on stderr).
+- `--json` — emit a stable JSON object on stdout, errors included (see [Where messages go](#where-messages-go)).
 
 For tuning throughput on large folders, see the [performance guide](./performance.md).
+
+## Help and version
+
+```bash
+diet --help
+diet check --help
+diet --version
+```
+
+`diet --help`, `diet -h` and bare `diet` print one screen of at most 80 columns: usage, the commands, the plans from least to most saving with what each means, then the options grouped as targets, `check` budgets, output, folders, and safety and speed, a few examples and a footer. Every option is on its own line. The screen is rendered from the same description of the CLI that the parser and tab completion use, so it lists exactly the options `diet` accepts.
+
+`diet <command> --help` (`weigh`, `plan`, `check`, `checkup` or `completion`) prints that command's usage, only the options that apply to it, with every alias (`--to, --under, --goal`), and one example. `diet <file> --help` prints the main screen. `--help` wins over any other mistake on the line, so it always answers.
+
+Headings are bold only when standard output is a terminal and the `NO_COLOR` environment variable is unset or empty; piped help is plain text.
+
+`diet --version` (or `-v`) prints the version of the installed package, such as `0.3.0`, and exits `0`.
+
+## Where messages go
+
+Standard output carries results; standard error carries the reason nothing was done.
+
+| Message                                                                              | Stream                                 |
+| ------------------------------------------------------------------------------------ | -------------------------------------- |
+| A receipt, a `check` verdict, a folder report, `weigh`, `checkup`, help, a version   | standard output                        |
+| A usage error, a processing error, a refused file, the already-exists stop, a cancel | standard error (standard output empty) |
+| Any error with `--json`                                                              | standard output, as the JSON object    |
+| The replace question                                                                 | standard error                         |
+
+A usage error is short: the message and one line pointing at the help for the command you typed.
+
+```text
+$ diet check report.pdf
+diet: check needs a budget: --max <size> (per file) or --max-total <size> (a folder)
+Run diet check --help to see the options.
+```
+
+Because a failing `diet completion fish` leaves standard output empty, `source <(diet completion fish)` never runs text as shell code.
 
 ## Output names and existing outputs
 
@@ -242,7 +281,7 @@ bash, for the current shell (put it in `~/.bashrc` to keep it):
 eval "$(diet completion bash)"
 ```
 
-`diet completion` with no shell, or a shell other than `zsh` or `bash`, is a usage error (exit `3`) that names the valid shells. The script also covers the `onadiet` alias.
+`diet completion` with no shell, or a shell other than `zsh` or `bash`, is a usage error (exit `3`, nothing on standard output) that names the valid shells. The script also covers the `onadiet` alias.
 
 `completion` is a command word, like `weigh`: to slim a file or folder literally named `completion`, write the path (`diet ./completion`), which slims as usual.
 

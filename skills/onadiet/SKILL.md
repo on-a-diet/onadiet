@@ -91,9 +91,10 @@ Interpret it like this:
 
 Never claim a saving unless the receipt shows `outputBytes` below `inputBytes`.
 
-**Guard your parse:** a malformed command (bad size, missing budget) prints plain
-help text and exits `3` — that output is **not** JSON. Check the exit code (or that
-stdout starts with `{`) before parsing.
+**Guard your parse:** without `--json`, a malformed command (bad size, missing budget)
+prints one message line and a pointer to `--help` on stderr, leaves stdout empty and
+exits `3`. With `--json` every error, usage errors included, is the JSON object on
+stdout (`ok: false`). Check the exit code before parsing.
 
 ### Folder runs return a different shape
 

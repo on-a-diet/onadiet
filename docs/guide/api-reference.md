@@ -46,18 +46,18 @@ The binary is **`diet`** (alias `onadiet`). Everything accepts `--json` for a st
 
 ### Commands
 
-| Command                                           | What it does                                                                                                                                                       |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `diet <file>`                                     | Slim a file (the default command) → `<name>-<plan>-diet.<ext>`.                                                                                                    |
-| `diet <dir>`                                      | Slim a folder → `<dir>-<plan>-diet/` (structure preserved).                                                                                                        |
-| `diet weigh <file\|dir>`                          | Weigh-in: what it weighs and what's heavy. **No writes.**                                                                                                          |
-| `diet plan <file\|dir>`                           | Dry-run: the same computation as slim, but **writes nothing**.                                                                                                     |
-| `diet check <file\|dir> --max/--max-total <size>` | CI byte-budget gate — pass/fail with honest exit codes.                                                                                                            |
-| `diet checkup`                                    | Which local engines are available. _(Currently a static report — see [caveats](#behavior-caveats).)_                                                               |
-| `diet completion <zsh\|bash>`                     | Print a tab-completion script to stdout (exit 0). No shell, or an unknown one, is a usage error (exit 3). A file named `completion` slims via `diet ./completion`. |
-| `diet --help`, `-h`                               | Usage.                                                                                                                                                             |
+| Command                                           | What it does                                                                                                                                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `diet <file>`                                     | Slim a file (the default command) → `<name>-<plan>-diet.<ext>`.                                                                                                          |
+| `diet <dir>`                                      | Slim a folder → `<dir>-<plan>-diet/` (structure preserved).                                                                                                              |
+| `diet weigh <file\|dir>`                          | Weigh-in: what it weighs and what's heavy. **No writes.**                                                                                                                |
+| `diet plan <file\|dir>`                           | Dry-run: the same computation as slim, but **writes nothing**.                                                                                                           |
+| `diet check <file\|dir> --max/--max-total <size>` | CI byte-budget gate — pass/fail with honest exit codes.                                                                                                                  |
+| `diet checkup`                                    | Which local engines are available. _(Currently a static report — see [caveats](#behavior-caveats).)_                                                                     |
+| `diet completion <zsh\|bash>`                     | Print a tab-completion script to stdout (exit 0). No shell, or an unknown one, is a usage error (exit 3). A file named `completion` slims via `diet ./completion`.       |
+| `diet --help`, `-h`, bare `diet`                  | The grouped help screen (at most 80 columns). `diet <command> --help` prints one command's usage, its flags and an example; `diet <file> --help` prints the main screen. |
 
-> Dry-run is the **`plan`** verb — there is no `--dry-run` flag. There is currently no `--version` flag.
+> Dry-run is the **`plan`** verb — there is no `--dry-run` flag. `diet --version` (`-v`) prints the package version and exits 0.
 
 ### Options
 
@@ -79,7 +79,9 @@ The binary is **`diet`** (alias `onadiet`). Everything accepts `--json` for a st
 | `--force` / `--allow-signed`           | —                                         | Proceed on a signed PDF **and** drop the quality floors (`floor = 0`, which also lifts a PDF's readability floor).                                                                            |
 | `--include` / `--exclude`              | comma-glob list                           | Folder: only / skip files matching globs (exclude wins).                                                                                                                                      |
 | `--copy-unknown` / `--no-copy-unknown` | —                                         | Folder: copy (default) or skip unrecognized files.                                                                                                                                            |
-| `--json`                               | —                                         | Emit a stable JSON object on stdout.                                                                                                                                                          |
+| `--help` / `-h`                        | —                                         | Help; with a command, that command's help. Wins over any other mistake on the line.                                                                                                           |
+| `--version` / `-v`                     | —                                         | Print the version and exit 0.                                                                                                                                                                 |
+| `--json`                               | —                                         | Emit a stable JSON object on stdout; an error is the object on stdout too.                                                                                                                    |     |
 
 Size strings accept decimal + binary units (`5mb`, `500kb`, `2.5 MiB`, bare bytes); case-insensitive.
 
@@ -194,9 +196,9 @@ The flagship also **re-exports the entire [`@onadiet/core`](#onadietcore) API** 
 `import { resolvePlan, parseSize, DIET_PLANS, OnadietError, type SlimRequest } from 'onadiet'` works with no
 separate `@onadiet/core` install (the engine is bundled into `onadiet`). For embedding the CLI (e.g. tests):
 
-- **`run(argv: readonly string[], ports: CliPorts): Promise<RunResult>`** — parse + dispatch + write; **always resolves** (never rejects). `RunResult` = `{ code: number; output: string }`.
-- **`nodePorts: CliPorts`** — the real Node fs implementation. Inject your own `CliPorts` to run hermetically. `CliPorts` requires `interactive` (stdin and stderr are terminals), `env` (the environment `run` reads; today only `CI`), `ask(question)` (one line from the person, or `null`) `stat(path)` (a `PathStat`, or `null`) and `realPath(path)` (where the path really leads: its nearest existing folder resolved through symlinks, then the rest as given; the input checks compare it as well as the typed path) besides the file operations. A question is asked only when `interactive` is true, `--json` is off and `env.CI` is not set; otherwise an existing output stops the run. `PathStat` (`{ isDirectory, size, mtimeMs }`) is exported.
-- **`parseArgs(argv): Parsed`** — the pure argv parser; `Parsed` (including `{ kind: 'completion', shell }`), `Options`, `RunCommand`, `COMMANDS`, `Command` (both include `'completion'`, so an exhaustive `switch` over `Command` needs a case for it), `HELP` are exported too.
+- **`run(argv: readonly string[], ports: CliPorts): Promise<RunResult>`** — parse + dispatch + write; **always resolves** (never rejects). `RunResult` = `{ code: number; output: string; errorOutput: string }`: write `output` to standard output and `errorOutput` to standard error (the `diet` binary does). Usage errors, processing errors, a refused file, the already-exists stop and a cancel are in `errorOutput` with `output` empty, except with `--json`, where the error object is in `output` and `errorOutput` is empty. Before 0.3.0 every message was in `output`.
+- **`nodePorts: CliPorts`** — the real Node fs implementation. Inject your own `CliPorts` to run hermetically. `CliPorts` requires `interactive` (stdin and stderr are terminals), `stdoutIsTerminal` (optional: standard output is a terminal, so help prints bold headings when `env.NO_COLOR` is also unset or empty), `env` (the environment `run` reads: `CI` and `NO_COLOR`), `ask(question)` (one line from the person, or `null`) `stat(path)` (a `PathStat`, or `null`) and `realPath(path)` (where the path really leads: its nearest existing folder resolved through symlinks, then the rest as given; the input checks compare it as well as the typed path) besides the file operations. A question is asked only when `interactive` is true, `--json` is off and `env.CI` is not set; otherwise an existing output stops the run. `PathStat` (`{ isDirectory, size, mtimeMs }`) is exported.
+- **`parseArgs(argv): Parsed`** — the pure argv parser; `Parsed` (including `{ kind: 'completion', shell }`, `{ kind: 'help', command? }` and `{ kind: 'version' }`), `Options`, `RunCommand`, `COMMANDS`, `Command` (both include `'completion'`, so an exhaustive `switch` over `Command` needs a case for it), are exported too. The help text is rendered from the CLI spec; there is no `HELP` constant.
 
 ## Error codes
 
@@ -215,7 +217,7 @@ All engine errors are an **`OnadietError`** carrying a typed **`code`** (`Onadie
 
 ## Environment variables
 
-**None.** No runtime behavior is driven by environment variables. (`.env.example` at the repo root is not read by the code.)
+**Two, read by the `diet` CLI only.** `CI` (set to anything but empty, `false` or `0`) means no one can answer a question, and `NO_COLOR` (set and not empty) keeps help headings plain. The engine reads none. (`.env.example` at the repo root is not read by the code.)
 
 ## Behavior caveats
 

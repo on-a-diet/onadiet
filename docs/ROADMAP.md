@@ -110,13 +110,21 @@ same-named file in an `--out` folder, is asked about at a terminal and otherwise
 would do, and refuses what a real run refuses. A folder output that contains the input is refused. A real-terminal
 test drives the question through a pseudo-terminal. See
 [Output names and existing outputs](./guide/cli.md#output-names-and-existing-outputs). Follow-ups: the `--help`
-screen rendered from the spec; `--in-place`, `--backup` and `--quiet` remain future work.
+screen rendered from the spec (built, below); `--in-place`, `--backup` and `--quiet` remain future work.
+
+**The help screen, `--version` and errors on standard error, built (not yet released; in the same unreleased
+version).** `diet --help` is rendered from the CLI spec (`packages/cli/src/help.ts`): grouped, at most 80 columns,
+plans from least to most saving. `diet <command> --help` prints one command's options and an example; `-v,
+--version` prints the version taken from `package.json` at build time. Errors, usage errors, refusals, the stop and
+cancel messages go to standard error with standard output empty (with `--json` the error object stays on standard
+output); a usage error is the message plus one pointer line. Help, version, completion and usage errors load no
+engine. Breaking for library users: `RunResult` gains `errorOutput` and `HELP` is gone. Follow-up: a path in a
+message is shown as typed in some places and absolute in others (default folders are absolute).
 
 **Shell tab completion, shipped.** `diet completion <zsh|bash>` prints a completion script generated from one
 declarative CLI spec (`packages/cli/src/spec.ts`: verbs, flags, value kinds, descriptions, applicable verbs). A
 drift test keeps the spec and the argument parser in step in both directions. Follow-ups:
 
-- Render `--help` from the same spec, so the help text cannot drift from the parser either.
 - Completion for fish and PowerShell. Only zsh and bash are supported, so a Homebrew formula that asks for fish
   completion would fail.
 
@@ -465,7 +473,7 @@ the pure arg parser, JSON receipts for every verb, and the infeasible→exit-1 /
 
 - _resolved_ · The CLI-spec flags that were never implemented are no longer documented — cli.md / getting-started.md / folders.md now match the parser. The glob filters (`--include` / `--exclude` / `--copy-unknown` / `--no-copy-unknown`) **shipped** in v0.3. `--in-place` / `--backup` / `--overwrite` / `--keep-tree` are **abandoned by design** — they conflict with the safe-by-default invariants (never touch the original; folder output is always a new tree; structure always preserved). `--min-savings` / `--quiet` / `--verbose` remain unimplemented and optional (revisit only if asked).
 - _minor_ · **Folder mode** (`diet <dir>`, `--max-total`/`--to-total`) → **v0.3** (folders & budgets). Rejected with a clear message for now.
-- _nit_ · Diagnostics all go to stdout; the spec wants human logs on **stderr**, JSON on stdout. → post-v0.1 (needs a `{code, stdout, stderr}` shape).
+- _resolved_ · Diagnostics all went to stdout. Errors now go to stderr and `RunResult` carries `{ code, output, errorOutput }` (0.3.0); with `--json` the error object stays on stdout.
 - _nit_ · `writeFileAtomic` doesn't `fsync` (post-crash the output could be zero-length; the original is always safe) and doesn't preserve the source's file mode; `--out` doesn't `mkdir -p`. → post-v0.1.
 
 **Dependabot × pnpm catalog (2026-07).** Dependabot has **no pnpm-catalog support** — it rewrites a
@@ -715,7 +723,7 @@ asked when `CI` is set. **Deferred:**
 - _low_ · an output folder path that is a regular file reports `0 B → 0 B` and exits 2. Fail early with a clear
   message. Fix with the next output change.
 - _low_ · messages show a path as the user typed it in some places and absolute in others (default folders are
-  absolute). Fix with the help-screen change.
+  absolute). Still open after the help-screen change.
 - _low_ · `--out` to a missing folder fails with an unhelpful `cannot write` for one file (before this change too).
   Fix with the next output change.
 - _low_ · `stat` on the ports overlaps `size` and `isDirectory`. Fold them together in a ports cleanup.
