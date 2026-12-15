@@ -31,8 +31,11 @@ export interface Options {
   /** Fixed-quality fast path (`--fast`): encode once at the plan's nominal quality, skip the size search.
    * Mutually exclusive with a byte target. */
   readonly fast?: boolean
-  /** Output directory (`--out`); default writes `<name>.diet.<ext>` (file) or `<dir>.diet/` (folder). */
+  /** Output directory (`--out`); default writes `<name>-<plan>-diet.<ext>` (file) or `<dir>-<plan>-diet/`
+   * (folder). A same-named file already in it is asked about, like the default output. */
   readonly out?: string
+  /** Output file (`-o` / `--output`), single file only; named exactly, so an existing file is replaced. */
+  readonly output?: string
   /** Output format for images (`--format`): keep|auto|jpeg|png|webp|avif. Ignored for PDFs. */
   readonly format?: FormatRequest
   /** Folder mode: only slim files matching these globs (`--include`). Empty = all. */
@@ -77,6 +80,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   let maxInputBytes: number | undefined
   let timeoutMs: number | undefined
   let out: string | undefined
+  let output: string | undefined
   let format: FormatRequest | undefined
   const include: string[] = []
   const exclude: string[] = []
@@ -159,6 +163,11 @@ export function parseArgs(argv: readonly string[]): Parsed {
       if (value === undefined || value.startsWith('-'))
         return usageError('--out needs a directory.')
       out = value
+    } else if (arg === '--output' || arg === '-o') {
+      const value = argv[++i]
+      if (value === undefined || value === '' || value.startsWith('-'))
+        return usageError(`${arg} needs a file name.`)
+      output = value
     } else if (arg === '--format') {
       const value = argv[++i]
       if (value === undefined || !isFormat(value)) {
@@ -212,6 +221,10 @@ export function parseArgs(argv: readonly string[]): Parsed {
       '--to-total chooses the plan to fit the budget — drop --plan (or use --to-each)',
     )
   }
+  // -o names the one output file and --out a folder to put it in: giving both is ambiguous.
+  if (output !== undefined && out !== undefined) {
+    return usageError('use -o <file> OR --out <dir>, not both')
+  }
   // --fast means "don't search for a size", so it's contradictory with any byte target.
   if (fast && (targetBytes !== undefined || toEach !== undefined || toTotal !== undefined)) {
     return usageError(
@@ -233,6 +246,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(fast ? { fast: true } : {}),
     ...(out !== undefined ? { out } : {}),
+    ...(output !== undefined ? { output } : {}),
     ...(format !== undefined ? { format } : {}),
     ...(include.length > 0 ? { include } : {}),
     ...(exclude.length > 0 ? { exclude } : {}),

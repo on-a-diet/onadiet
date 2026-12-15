@@ -51,10 +51,10 @@ diet deck.pdf --to 6mb
 ```
 
 ```txt
-slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, q70@50%, q80@50%, q70@70%, q80@85%, q85@50%, q70@85%) → deck.diet.pdf
+slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, q70@50%, q80@50%, q70@70%, q80@85%, q85@50%, q70@85%) → deck-balanced-diet.pdf
 ```
 
-It wrote a **new** file (`deck.diet.pdf`) and left your original alone. That's the default, always. (This is a
+It wrote a **new** file (`deck-balanced-diet.pdf`) and left your original alone. That's the default, always. (This is a
 recorded run of the published 0.1.1 release on the 9 MB deck the README measures. Ask that deck for `--to 5mb` and
 that release refuses honestly instead: the smallest it can reach while holding the `balanced` quality floor is
 about 5.01 MB. From 0.3.0, releases also hold a [readability floor](./pdf.md#the-readability-floor) that keeps page
@@ -140,7 +140,7 @@ contract-signed.pdf   ✋ skipped
 
 Other honest outcomes: _"kept original — already smaller than any candidate we tried"_ (skip-if-larger),
 and everything writes to a temp file then atomic-renames, so a crash never leaves a half-written file.
-Your originals are never overwritten — output always goes to a sibling `<name>.diet.<ext>` (or your `--out` directory).
+Your originals are never overwritten — output always goes to a sibling `<name>-<plan>-diet.<ext>` (or the file you name with `-o`, or your `--out` directory). Run `diet` again with the same plan and the output already exists: at a terminal it asks whether to replace it, rename the new file or cancel; in a script, an agent or a CI job it stops (exit `4`); pass `-o <file>` to name the output yourself (see the [CLI guide](./cli.md#output-names-and-existing-outputs)).
 
 ## Folders
 

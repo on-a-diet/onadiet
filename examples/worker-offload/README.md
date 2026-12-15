@@ -38,7 +38,7 @@ const input = new Uint8Array(await readFile('report.pdf'))
 const result = await pool.slim(input, { plan: 'balanced', fast: true })
 
 if (result.output) {
-  await writeFile('report.diet.pdf', result.output) // a genuinely smaller file
+  await writeFile('report-balanced-diet.pdf', result.output) // a genuinely smaller file
 } else {
   // Honest, never a fake win: kept the original (couldn't beat it) or the target was infeasible.
   console.log(result.outcome)

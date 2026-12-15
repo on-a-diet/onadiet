@@ -41,8 +41,20 @@ npx --yes onadiet report.pdf --to 5mb --json
 ```
 
 `--to` accepts sizes like `500kb`, `5mb`, `1.5mb`. Output is written **next to the
-input** as a new file (e.g. `report.diet.pdf`) unless you pass `--out <dir>` — the
-original is never touched.
+input** as a new file whose name carries the plan (e.g. `report-balanced-diet.pdf`)
+unless you pass `-o <file>` or `--out <dir>` — the original is never touched.
+
+**If the output already exists, `diet` stops** (exit `4`, nothing written). `diet` asks a question
+(replace, rename or cancel) only when stdin and stderr are both terminals, `--json` is off and the `CI`
+environment variable is not set. An agent is never asked, so decide what you mean and say it:
+
+- `-o <file>` — choose the exact output name (replaces that file if it exists, never the input).
+- `--out <dir>` — put the output in another folder; use a new or empty one. If `<dir>` already holds a
+  same-named file (for a folder, any file diet would write), `diet` stops there too, so choose another `--out`
+  or remove the old files.
+
+With `--json` the stop is `{"ok": false, "reason": "OUTPUT_EXISTS", "error": "…",
+"output": "<path>"}`.
 
 ## Reading the `--json` result
 
@@ -54,7 +66,7 @@ like:
   "ok": true,
   "action": "slim",
   "file": "report.pdf",
-  "output": "report.diet.pdf",
+  "output": "report-balanced-diet.pdf",
   "inputBytes": 8123456,
   "outputBytes": 4210987,
   "savedPercent": 48.2,
@@ -166,7 +178,7 @@ the gentle end; `balanced` (default) trades more quality for more shrink; `keto`
 
 ## Safety — hold these guarantees
 
-- **Never overwrites the original**, and **never writes a file larger than the
+- **Never overwrites the original or an earlier output silently**, and **never writes a file larger than the
   input** (if it can't shrink it, it keeps the original and says so).
 - **Writes atomically** (temp file + rename) — no half-written output.
 - **Signed / form PDFs are refused, not silently broken.** If onadiet warns that a

@@ -10,6 +10,20 @@ frozen history up to 0.1.1; new entries go here.
 
 ### Added
 
+- **`onadiet`:** `-o, --output <file>` names the single-file output exactly and replaces it if it exists (a usage
+  error on a folder, and with `--out` together). The default output (`report-balanced-diet.pdf`, or a same-named
+  file inside `--out`) is never replaced silently: a person at a terminal is asked `Replace it, rename the new
+  file, or cancel? [r/n/C]` (`n` offers a typed or suggested new name); a script, an agent, `--json` or a build
+  server (the `CI` environment variable set to anything but empty, `false` or `0`) is never asked and stops instead.
+  A folder asks once, before slimming: about the default folder `photos-balanced-diet/` when it exists, or, for
+  `--out <dir>`, about the files in `<dir>` with the same names as files diet would write (`n` suggests `<dir>-2`).
+  A format switch that later lands on an existing file the answer did not cover is skipped, never replaced. The
+  question is on standard error; the stop and cancel messages are printed with the other messages, exit `4`. With
+  `--json` the error gains `"reason": "OUTPUT_EXISTS"` and the `output` path, and a success receipt's `output` is
+  the file actually written. `diet plan` shows the name a real run would write and what it would do when something
+  is there (`ask`, `stop`, `replace it`, `write into it`), and refuses what a real run refuses. The `--timeout`
+  clock does not run while a question waits for an answer. `-o` and `--out` apply to `slim` and `plan`, and tab
+  completion offers files for `-o`.
 - **`onadiet`:** shell tab completion. `diet completion zsh` and `diet completion bash` print a completion script that
   completes the commands, the options for the command being typed, the `--plan` and `--format` values, and paths. A
   missing or unknown shell is a usage error (exit 3) that names the valid shells. `completion` is now a command word,
@@ -27,12 +41,31 @@ frozen history up to 0.1.1; new entries go here.
 
 ### Changed
 
+- **`onadiet` (breaking below 1.0):** the default output name now carries the plan, always: `report.pdf` becomes
+  `report-balanced-diet.pdf` (was `report.diet.pdf`), `--plan keto` gives `report-keto-diet.pdf`, an image that
+  switches format gives `photo-keto-diet.webp`, and a folder `photos` becomes `photos-keto-diet/` (was
+  `photos.diet/`); a folder slimmed with `--to-total` is named after the plan that fit the budget, such as
+  `photos-keto-diet/`. `--out <dir>` still keeps the original name. An existing default output is no longer
+  replaced silently, and neither is a same-named file in an existing `--out` folder: a script that re-ran `diet` and
+  relied on the silent replace now exits `4` and must pass `-o <file>` to name the output or choose another `--out`.
+  `diet` still never writes over its input.
+- **`onadiet` library (breaking for embedders below 1.0):** `CliPorts` gains required members `interactive`, `env`,
+  `ask`, `stat` and `realPath`, so a custom implementation passed to `run` must supply them (`nodePorts` does). `PathStat` is
+  exported.
 - **`onadiet`, `@onadiet/pdf`:** PDFs whose images were being taken below those resolutions now save less. On the
   repository's 9 MB test deck, `balanced` saves about 37% (was about 47%), `lowcarb` about 6% (was about 10%) and
   `keto` about 48% (was about 59%); `crash` is unchanged at about 64%. `--force` (a floorless request) lifts the
   readability floor too, and a target that a floor blocks now names the floors that bound.
 - **`@onadiet/pdf`:** a JPEG whose `/Width` or `/Height` disagrees with its own pixels is left untouched on every
   plan.
+
+### Fixed
+
+- **`onadiet`:** a folder run whose output folder contains the input (`diet pics --out .` with a `pics/pics/`
+  folder present) wrote over the input's own files. It is now refused with exit `4`, like an output inside the input.
+- **`onadiet`:** the checks that keep an output away from the input now look where a path really leads, through
+  symlinked parent folders, so `--out link/out` with `link` pointing at the input is refused; and a folder whose name
+  merely starts with `..` (such as `..out`) is treated as the folder it is, not as a way out of the input.
 
 ## [0.2.1] — 2026-12-09
 

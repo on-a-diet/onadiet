@@ -29,7 +29,7 @@ const failed: SlimResult = {
 
 const actionOf = (result: SlimResult, dryRun: boolean): unknown =>
   (
-    JSON.parse(formatSlim('a.pdf', result, 'a.diet.pdf', { json: true, dryRun })) as {
+    JSON.parse(formatSlim('a.pdf', result, 'a-balanced-diet.pdf', { json: true, dryRun })) as {
       action: unknown
     }
   ).action
@@ -50,7 +50,7 @@ describe('formatSlim readability', () => {
     output: new Uint8Array(400),
   })
   const human = (r: SlimResult): string =>
-    formatSlim('a.pdf', r, 'a.diet.pdf', { json: false, dryRun: false })
+    formatSlim('a.pdf', r, 'a-balanced-diet.pdf', { json: false, dryRun: false })
 
   it('prints the floor kept and the lowest image', () => {
     expect(human(withReadability({ minPpi: 150, lowestPpi: 168, assumedPlacements: 0 }))).toContain(

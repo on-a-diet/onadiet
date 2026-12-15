@@ -65,8 +65,8 @@ Four levers, in rough order of leverage:
 
 A standalone image can legally change container, so the candidate space gains a **format** axis alongside quality and scale.
 
-- **Default: keep the input format.** `photo.jpg → photo.diet.jpg`. Least surprise, predictable extension.
-- **`--format <keep|auto|jpeg|png|webp|avif>`** opts into a switch. `keep` (the default) stays on the input format. `auto` lets the search pick the **smallest floor-holding candidate across the allowed formats** and names the output accordingly (`photo.diet.avif`). A named format (`jpeg`/`png`/`webp`/`avif`) forces that one. The chosen format must be able to represent the source faithfully (alpha, etc.).
+- **Default: keep the input format.** `photo.jpg → photo-balanced-diet.jpg`. Least surprise, predictable extension.
+- **`--format <keep|auto|jpeg|png|webp|avif>`** opts into a switch. `keep` (the default) stays on the input format. `auto` lets the search pick the **smallest floor-holding candidate across the allowed formats** and names the output accordingly (`photo-balanced-diet.avif`). A named format (`jpeg`/`png`/`webp`/`avif`) forces that one. The chosen format must be able to represent the source faithfully (alpha, etc.).
 - **Plan-gated switching.** `keto` and `crash` may switch format implicitly to find the smallest floor-holding result; `cleanse`, `lowcarb`, and `balanced` keep the format unless you pass `--format`.
 - **Alpha and animation guardrails.** onadiet never picks a format that would drop alpha the source actually uses, and never a format that can't hold every frame of a multi-frame source (multi-frame inputs are refused outright).
 
@@ -95,7 +95,7 @@ The quality floor is **SSIM**: the re-encoded image is compared against the orig
 
 ## Safety guarantees
 
-1. **Never overwrites the original.** Writes a temp file in the destination directory, then atomic-renames. Default output is `photo.diet.jpg` (or `photo.diet.webp` when the format changes).
+1. **Never overwrites the original.** Writes a temp file in the destination directory, then atomic-renames. Default output is `photo-balanced-diet.jpg` (or `photo-balanced-diet.webp` when the format changes); the plan is always in the name, and an existing output is never replaced silently (see the [CLI guide](./cli.md#output-names-and-existing-outputs)).
 2. **Never writes a bigger file.** If the best candidate is greater than or equal to the input, onadiet keeps the original and says so — common for already-optimized JPEGs and for lossless PNGs.
 3. **Never silently changes the format.** `photo.jpg` stays a JPEG unless you opt into a switch (`--format`) or use a plan allowed to switch (`keto`/`crash`). The output extension always reflects reality.
 4. **Preserves what you can see.** Honors EXIF orientation (never rotates or mirrors); strips only the metadata the plan says to — the default drops bulky EXIF/thumbnails but **keeps** the ICC color profile (dropped only on `crash`).
@@ -105,10 +105,10 @@ The quality floor is **SSIM**: the re-encoded image is compared against the orig
 ## CLI examples
 
 ```bash
-diet photo.jpg                            # slim to a sensible default → photo.diet.jpg
+diet photo.jpg                            # slim to a sensible default → photo-balanced-diet.jpg
 diet photo.jpg --to 500kb                 # hit a size target
 diet screenshot.png --plan lowcarb        # visually-lossless PNG
-diet photo.jpg --to 300kb --format auto   # smallest floor-holding format → photo.diet.avif
+diet photo.jpg --to 300kb --format auto   # smallest floor-holding format → photo-balanced-diet.avif
 diet weigh photo.png                      # weigh-in: format, dimensions, alpha, photo-vs-flat, bytes
 diet plan  photo.jpg --to 500kb           # dry-run: what it would do, writing nothing
 diet check banner.png --max 200kb         # CI byte-budget gate: pass/fail

@@ -257,7 +257,7 @@ const result = await pdfAdapter.slim(input, {
 })
 
 if (result.outcome.ok && result.output !== null) {
-  await writeFile('report.diet.pdf', result.output) // never overwrite the original
+  await writeFile('report-balanced-diet.pdf', result.output) // never overwrite the original
   console.log(result.outcome)
 } else if (result.outcome.ok) {
   console.log('nothing to write:', result.outcome.method) // kept the original

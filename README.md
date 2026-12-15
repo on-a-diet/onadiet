@@ -52,7 +52,7 @@ diet deck.pdf --to 6mb
 ```
 
 ```txt
-slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, q70@50%, q80@50%, q70@70%, q80@85%, q85@50%, q70@85%) → deck.diet.pdf
+slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, q70@50%, q80@50%, q70@70%, q80@85%, q85@50%, q70@85%) → deck-balanced-diet.pdf
 ```
 
 That is a real run of the published `onadiet` 0.1.1 on the 9 MB roadshow deck from [Measured, not
@@ -165,7 +165,7 @@ Install with `npm i -g onadiet`, Homebrew (`brew tap on-a-diet/tap && brew insta
 (and the rest of the [guides](./docs/guide/)). The vocabulary is the metaphor:
 
 ```bash
-diet report.pdf                     # slim it to a sensible default → report.diet.pdf
+diet report.pdf                     # slim it to a sensible default → report-balanced-diet.pdf
 diet report.pdf --to 5mb            # hit a target size ("goal weight"): --to / --under / --goal
 diet ./folder --to-total 25mb       # put a whole folder under a budget
 

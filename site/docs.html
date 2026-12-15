@@ -252,15 +252,15 @@
                   <td class="mono" style="color: var(--red-ink)">diet &lt;file&gt;</td>
                   <td>
                     Slim a file (the default command) →
-                    <span class="mono">&lt;name&gt;.diet.&lt;ext&gt;</span>. Default plan
-                    <span class="mono">balanced</span>.
+                    <span class="mono">&lt;name&gt;-&lt;plan&gt;-diet.&lt;ext&gt;</span>. Default
+                    plan <span class="mono">balanced</span>.
                   </td>
                 </tr>
                 <tr>
                   <td class="mono" style="color: var(--red-ink)">diet &lt;dir&gt;</td>
                   <td>
-                    Slim a folder → <span class="mono">&lt;dir&gt;.diet/</span>, structure
-                    preserved; unknown files copied through.
+                    Slim a folder → <span class="mono">&lt;dir&gt;-&lt;plan&gt;-diet/</span>,
+                    structure preserved; unknown files copied through.
                   </td>
                 </tr>
                 <tr>
@@ -440,10 +440,21 @@
                   </td>
                 </tr>
                 <tr>
+                  <td class="mono">-o / --output</td>
+                  <td class="mono">file</td>
+                  <td>
+                    Write the single-file output to exactly this name (replaces an existing file,
+                    never the input).
+                  </td>
+                </tr>
+                <tr>
                   <td class="mono">--out</td>
                   <td class="mono">dir</td>
                   <td>
-                    Output directory (default: the sibling <span class="mono">.diet</span> path).
+                    Output directory (default: the sibling
+                    <span class="mono">&lt;name&gt;-&lt;plan&gt;-diet</span> path). A same-named
+                    file already there is asked about at a terminal, and stops the run (exit 4)
+                    otherwise.
                   </td>
                 </tr>
                 <tr>
@@ -564,8 +575,8 @@
               <h3>One command.</h3>
               <p>
                 Point <span class="mono">diet</span> at a file and it writes a sibling
-                <span class="mono">.diet</span> file — your original untouched, never a bigger
-                output, written atomically.
+                <span class="mono">-&lt;plan&gt;-diet</span> file — your original untouched, never a
+                bigger output, written atomically.
               </p>
               <div class="cmd">
                 <code

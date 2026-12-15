@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { link, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nodePorts } from '../src/index'
@@ -45,6 +55,25 @@ describe('nodePorts.sameFile', () => {
       const hard = join(dir, 'hard')
       await link(a, hard) // same inode → the identity guard must treat it as the same file
       expect(await nodePorts.sameFile(a, hard)).toBe(true)
+    })
+  })
+})
+
+describe('nodePorts.realPath', () => {
+  it('resolves a symlinked parent and keeps the part that does not exist yet', async () => {
+    await withTempDir(async (dir) => {
+      const real = join(dir, 'real')
+      await mkdir(real)
+      await symlink(real, join(dir, 'lnk'))
+      expect(await nodePorts.realPath(join(dir, 'lnk', 'new', 'a.svg'))).toBe(
+        join(await realpath(real), 'new', 'a.svg'),
+      )
+    })
+  })
+
+  it('returns an existing path resolved', async () => {
+    await withTempDir(async (dir) => {
+      expect(await nodePorts.realPath(dir)).toBe(await realpath(dir))
     })
   })
 })

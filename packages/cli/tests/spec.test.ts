@@ -36,6 +36,8 @@ function sampleValue(value: FlagValue): string[] {
       return [value.values[0] as string]
     case 'dir':
       return ['out']
+    case 'file':
+      return ['out.pdf']
     case 'globs':
       return ['*.jpg']
   }
@@ -107,10 +109,14 @@ describe('cli spec shape', () => {
     expect(plan?.value).toEqual({ kind: 'enum', values: DIET_PLANS })
   })
 
-  it('offers --max only to check, and --out only to slim', () => {
+  it('offers --max only to check, and the output flags to slim and plan', () => {
     expect(flagsFor('check').some((f) => f.names.includes('--max'))).toBe(true)
     expect(flagsFor('weigh').some((f) => f.names.includes('--max'))).toBe(false)
-    expect(flagsFor('plan').some((f) => f.names.includes('--out'))).toBe(false)
+    for (const name of ['--out', '--output']) {
+      expect(flagsFor('slim').some((f) => f.names.includes(name))).toBe(true)
+      expect(flagsFor('plan').some((f) => f.names.includes(name))).toBe(true)
+      expect(flagsFor('weigh').some((f) => f.names.includes(name))).toBe(false)
+    }
   })
 
   it('offers --timeout only where it is honoured, not to weigh', () => {

@@ -29,9 +29,9 @@ coverage/
 
 # Scratch: sample files used while testing compression (never commit heavy binaries)
 /scratch/
-*.diet.pdf
-*.diet.png
-*.diet.jpg
+*-diet.pdf
+*-diet.png
+*-diet.jpg
 
 # private strings the release scans must never find (one regex per line); never committed
 .leak-needles
