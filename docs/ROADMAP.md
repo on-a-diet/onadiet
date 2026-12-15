@@ -118,8 +118,23 @@ plans from least to most saving. `diet <command> --help` prints one command's op
 --version` prints the version taken from `package.json` at build time. Errors, usage errors, refusals, the stop and
 cancel messages go to standard error with standard output empty (with `--json` the error object stays on standard
 output); a usage error is the message plus one pointer line. Help, version, completion and usage errors load no
-engine. Breaking for library users: `RunResult` gains `errorOutput` and `HELP` is gone. Follow-up: a path in a
-message is shown as typed in some places and absolute in others (default folders are absolute).
+engine. `diet help [command]` prints the same screens as `--help`, `help` is a command word (a file named `help`
+slims as `diet ./help`), and a long description wraps under its label. `diet checkup` loads each engine package and
+exits 2 when one cannot load (it used to print a fixed `ready`). A reader that closes early no longer crashes `diet`
+with `write EPIPE`. Breaking for scripts and library users: messages moved to standard error, and `RunResult` gains
+`errorOutput` and `HELP` is gone.
+
+Deferred from the review of this change (2026-12-15), all low:
+
+- _low_ · no support for `--` as the end of options, so a file named `-x` can only be slimmed as `./-x`. Fix with the
+  next parser change.
+- _low_ · a refusal line in human mode, such as `card.png: TARGET_INFEASIBLE — …`, lacks the `diet: ` prefix that
+  every other message carries. Fix with the next message pass.
+- _low_ · one engine package that fails to load (a broken `sharp` install) blocks every format, and the error gives no
+  hint to reinstall; `diet checkup` now names the failing engine. Load only the adapter the input needs, and add the
+  hint, with the next engine-loading change.
+- _low_ · `--out` to a missing folder fails with `cannot write` for one file; already logged below, to be fixed with
+  the next output change.
 
 **Shell tab completion, shipped.** `diet completion <zsh|bash>` prints a completion script generated from one
 declarative CLI spec (`packages/cli/src/spec.ts`: verbs, flags, value kinds, descriptions, applicable verbs). A
@@ -632,7 +647,7 @@ recode-tier limitation (fast forgoes the lossless→JPEG recode, so a Flate-stor
 savings) is now documented in the CLI + perf specs. Hardening: the budget sweep's `requestFor` now strips `fast`
 so a future guard change can't corrupt the "which plan fits" verdict (defense in depth for a low-severity finding).
 
-- _[minor]_ · **Single-file `--out <dir>` to a _missing_ directory fails** (`cannot write …`, exit 2) instead of
+- _[minor]_ · **Single-file `--out <folder>` to a _missing_ folder fails** (`cannot write …`, exit 2) instead of
   creating it, whereas folder mode mkdirs its output root. Pre-existing (not caused by the fast path), surfaced during its
   e2e. A user running `diet photo.jpg --out ./slim` expects `./slim` created. Mkdir the parent in the single-file
   write path (mirror folder mode). → v0.4.x.

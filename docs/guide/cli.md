@@ -20,12 +20,12 @@ The `diet` command puts your files on a diet — it slims PDFs, images, and whol
 
 ## The command
 
-The binary is `diet` (with an `onadiet` alias), installed from the `onadiet` package. Every command except `completion` accepts `--json`, which prints a stable machine-readable object on stdout, and errors go to stderr (with `--json`, the error object is on stdout too) — so `diet` drops cleanly into pipelines, CI, and scripts.
+The binary is `diet` (with an `onadiet` alias), installed from the `onadiet` package. `slim`, `weigh`, `plan`, `check` and `checkup` accept `--json`, which prints a stable machine-readable object on stdout (help, `--version` and `completion` print plain text), and errors go to stderr (with `--json`, the error object is on stdout too) — so `diet` drops cleanly into pipelines, CI, and scripts.
 
 ## Simple mode
 
 ```bash
-diet <file|dir> [--to <size>] [--plan <plan>] [-o <file> | --out <dir>]
+diet <file|dir> [--to <size>] [--plan <plan>] [-o <file> | --out <folder>]
 ```
 
 Point `diet` at a file and it slims to a sensible default, writing a sibling that names the plan — for example `diet report.pdf` produces `report-balanced-diet.pdf`, and `diet report.pdf --plan keto` produces `report-keto-diet.pdf`. The original is never touched. See [Output names and existing outputs](#output-names-and-existing-outputs).
@@ -40,8 +40,9 @@ The bare `diet <path>` is the hero command; the sub-verbs cover everything aroun
 | `diet weigh <path>`           | step on the scale       | Analyze only — a file's breakdown, or a folder's size overview.                       |
 | `diet plan <path>`            | the meal plan           | Dry-run — what it _would_ do, with no writes.                                         |
 | `diet check <path>`           | weigh-in                | CI gate: pass/fail a budget (`--max`, `--max-total`) with honest exit codes.          |
-| `diet checkup`                | is the kitchen stocked? | Environment check — which engines/codecs are available.                               |
+| `diet checkup`                | is the kitchen stocked? | Loads each engine package and says `ready` or `not available` (exit `2`) with why.    |
 | `diet completion <zsh\|bash>` | the cheat sheet         | Print a tab-completion script for your shell (see [Tab completion](#tab-completion)). |
+| `diet help [command]`         | the menu                | The same screen as `--help`, or as `<command> --help`.                                |
 
 ## Diet plans
 
@@ -82,7 +83,7 @@ The slim/analyze verbs share a common set of options. The highlights below cover
 **Output and writing**
 
 - `-o, --output <file>` — write the slimmed file to exactly this name (one file only; a usage error on a folder, and with `--out` together). An existing file there is replaced without asking, because you typed that exact name. `diet` still never writes over its input.
-- `--out <dir>` — write results into `<dir>` instead of the default sibling `<name>-<plan>-diet.<ext>` (a file) or `<dir>-<plan>-diet/` (a folder); a file keeps its original name inside `<dir>`. A folder's structure is always preserved in the output tree. **Files in `<dir>` with the same names are not replaced silently:** a person at a terminal is asked, anyone else (a script, an agent, `--json`, a build server) stops with exit `4`. Choose an empty or new folder to avoid the question.
+- `--out <folder>` — write results into `<folder>` instead of the default sibling `<name>-<plan>-diet.<ext>` (a file) or `<dir>-<plan>-diet/` (a folder); a file keeps its original name inside `<folder>`. A folder's structure is always preserved in the output tree. **Files in `<folder>` with the same names are not replaced silently:** a person at a terminal is asked, anyone else (a script, an agent, `--json`, a build server) stops with exit `4`. Choose an empty or new folder to avoid the question.
 - `--format <keep|auto|jpeg|png|webp|avif>` — output format for images (default `keep`; `auto` may switch to a smaller format such as WebP/AVIF when it measurably wins). Ignored for PDFs.
 
 **Selecting files (folders)**
@@ -114,11 +115,13 @@ diet --version
 
 `diet --help`, `diet -h` and bare `diet` print one screen of at most 80 columns: usage, the commands, the plans from least to most saving with what each means, then the options grouped as targets, `check` budgets, output, folders, and safety and speed, a few examples and a footer. Every option is on its own line. The screen is rendered from the same description of the CLI that the parser and tab completion use, so it lists exactly the options `diet` accepts.
 
-`diet <command> --help` (`weigh`, `plan`, `check`, `checkup` or `completion`) prints that command's usage, only the options that apply to it, with every alias (`--to, --under, --goal`), and one example. `diet <file> --help` prints the main screen. `--help` wins over any other mistake on the line, so it always answers.
+`diet <command> --help` (`weigh`, `plan`, `check`, `checkup`, `completion` or `help`) prints that command's usage, only the options that apply to it, with every alias (`--to, --under, --goal`), and one example. `diet <file> --help` prints the main screen. `--help` wins over any other mistake on the line, so it always answers.
 
 Headings are bold only when standard output is a terminal and the `NO_COLOR` environment variable is unset or empty; piped help is plain text.
 
 `diet --version` (or `-v`) prints the version of the installed package, such as `0.3.0`, and exits `0`.
+
+`diet help` and `diet help <command>` print the same screens as `--help` and `<command> --help`. `help`, like `weigh`, `plan`, `check`, `checkup` and `completion`, is a command word: slim a file with one of those names by writing the path, as in `diet ./help`.
 
 ## Where messages go
 
@@ -153,7 +156,7 @@ photo.png  (becomes WebP)     keto       photo-keto-diet.webp         (the exten
 photos/    (a folder)         lowcarb    photos-lowcarb-diet/         (files inside keep their names)
 ```
 
-A target (`--to 5mb`) or `--fast` is not in the name: two runs that differ only in those use the same name. A folder slimmed with `--to-total` is named after the plan that fit the budget, such as `photos-keto-diet/`, so different budgets that choose different plans do not collide. `--out <dir>` keeps the original name inside `<dir>`, and `-o <file>` names the output exactly.
+A target (`--to 5mb`) or `--fast` is not in the name: two runs that differ only in those use the same name. A folder slimmed with `--to-total` is named after the plan that fit the budget, such as `photos-keto-diet/`, so different budgets that choose different plans do not collide. `--out <folder>` keeps the original name inside `<folder>`, and `-o <file>` names the output exactly.
 
 The model is three lines:
 
@@ -206,7 +209,7 @@ $ diet photos --plan keto
 Write into it (replacing files with the same names), rename the new folder, or cancel? [r/n/C]
 ```
 
-`r` writes into the existing folder: files with the same names are replaced, other files are left. `n` asks for a new name (`photos-keto-diet-2`), and `c` cancels without slimming anything. With `--out <dir>`, the question is about the files that would be replaced:
+`r` writes into the existing folder: files with the same names are replaced, other files are left. `n` asks for a new name (`photos-keto-diet-2`), and `c` cancels without slimming anything. With `--out <folder>`, the question is about the files that would be replaced:
 
 ```text
 $ diet photos --out slim
@@ -291,13 +294,13 @@ The scripts are generated from the same description of the commands and options 
 
 `diet` uses honest exit codes so scripts and CI can branch on the result. For the exhaustive breakdown with examples, see the [API reference](./api-reference.md).
 
-| Code | Meaning                                                                                                                              |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`  | Success.                                                                                                                             |
-| `1`  | Budget or target failed (a `check` gate, or an infeasible target).                                                                   |
-| `2`  | Processing error (including an aborted `--timeout`, or a folder file that could not be read, staged or written).                     |
-| `3`  | Invalid usage.                                                                                                                       |
-| `4`  | Unsafe operation blocked (a signed PDF without `--force`; an output that already exists and was not replaced; a cancelled question). |
+| Code | Meaning                                                                                                                                                        |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                                                                       |
+| `1`  | Budget or target failed (a `check` gate, or an infeasible target).                                                                                             |
+| `2`  | Processing error (including an aborted `--timeout`, a folder file that could not be read, staged or written, or `checkup` finding an engine that cannot load). |
+| `3`  | Invalid usage.                                                                                                                                                 |
+| `4`  | Unsafe operation blocked (a signed PDF without `--force`; an output that already exists and was not replaced; a cancelled question).                           |
 
 ## Safety
 

@@ -12,7 +12,7 @@ covers the common path; this is the exhaustive reference.
 | `diet weigh <file\|dir>`                                            | Report sizes. **No writes.**                              |
 | `diet plan <file\|dir> [--to/--to-each <size>]`                     | Dry-run — show what it _would_ do. **No writes.**         |
 | `diet check <file\|dir> --max <size> [--max-total <size>]`          | CI weigh-in. Exit `0` if within budget, nonzero if over.  |
-| `diet checkup`                                                      | Print a static readiness report of the built-in engines.  |
+| `diet checkup`                                                      | Load each built-in engine; `ready` or `not available`.    |
 
 ## Options
 
@@ -24,7 +24,7 @@ covers the common path; this is the exhaustive reference.
 | `--plan <p>`                     | all        | Quality plan: `cleanse` · `balanced` (default) · `lowcarb` (visually-lossless floor) · `keto` · `crash`.                                                                     |
 | `--format <f>`                   | images     | `keep` · `auto` (pick best) · `jpeg` · `png` · `webp` · `avif`.                                                                                                              |
 | `-o <file>`                      | file       | Write the output to exactly this name (replaces an existing file). Not with `--out`; a usage error on a folder.                                                              |
-| `--out <dir>`                    | all        | Write output to a directory instead of next to the input. A same-named file already there stops the run (exit `4`); an agent is never asked.                                 |
+| `--out <folder>`                 | all        | Write output to a folder instead of next to the input. A same-named file already there stops the run (exit `4`); an agent is never asked.                                    |
 | `--force`                        | all        | Proceed on a signed/form PDF (**breaks the signature**) **and drop the quality floors** (chases the size, may visibly degrade). Deliberate override — confirm with the user. |
 | `--json`                         | all        | Machine-readable receipt. Use it to report the real before/after.                                                                                                            |
 | `--include` / `--exclude <glob>` | folder     | Filter which files are considered.                                                                                                                                           |
@@ -62,7 +62,7 @@ With `--json`, every error (usage errors included) is `{ "ok": false, "error": "
 onadiet drives best-in-class **permissive** local encoders — sharp/libvips (images),
 pdf-lib + sharp (PDFs), and svgo (SVG). Copyleft engines (Ghostscript/pngquant) are
 **never bundled**, and today they're **not wired in** — the shipped path is fully
-permissive. `diet checkup` prints a static readiness report of the built-in engines.
+permissive. `diet checkup` loads each built-in engine and reports whether it can.
 
 ## Install (if the skill's `npx` fallback isn't wanted)
 
