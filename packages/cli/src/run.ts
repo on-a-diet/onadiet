@@ -4,7 +4,7 @@
  * supplies {@link nodePorts}. The exit codes are the ones listed in docs/guide/cli.md.
  */
 import { availableParallelism } from 'node:os'
-import { extname, join } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 import {
   OnadietError,
   checkFolder,
@@ -248,6 +248,8 @@ async function runCommand(
     }
   }
   try {
+    // `--out` may name a folder that does not exist yet: create it, as a folder run does.
+    if (options.out !== undefined) await ports.mkdirp(dirname(outPath))
     await ports.writeFileAtomic(outPath, result.output)
   } catch {
     return fail(2, `cannot write "${outPath}"`, options.json)
