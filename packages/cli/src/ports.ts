@@ -44,7 +44,9 @@ export interface CliPorts {
   /** True iff standard input and standard error are both terminals. (`run` also requires `--json` to be off
    * and `CI` to be unset before it asks a question.) */
   readonly interactive: boolean
-  /** The process environment `run` may read (today only `CI`); injected so tests control it. */
+  /** True iff standard output is a terminal; help prints bold headings only then (and without `NO_COLOR`). */
+  readonly stdoutIsTerminal?: boolean
+  /** The process environment `run` may read (`CI`, `NO_COLOR`); injected so tests control it. */
   readonly env: Readonly<Record<string, string | undefined>>
   /** Ask one question on standard error and resolve with the typed line, or `null` on end of input or
    * Ctrl-C. The question may span lines; it is printed as given. */
@@ -110,6 +112,7 @@ function askOnTerminal(question: string): Promise<string | null> {
 
 export const nodePorts: CliPorts = {
   interactive: process.stdin.isTTY === true && process.stderr.isTTY === true,
+  stdoutIsTerminal: process.stdout.isTTY === true,
   env: process.env,
   ask: askOnTerminal,
   async stat(path) {
@@ -204,4 +207,7 @@ export const nodePorts: CliPorts = {
 
 /** The ports folder walking needs: everything except the question and the existence check, which only `run`
  * uses. */
-export type FolderPorts = Omit<CliPorts, 'interactive' | 'env' | 'ask' | 'stat' | 'realPath'>
+export type FolderPorts = Omit<
+  CliPorts,
+  'interactive' | 'stdoutIsTerminal' | 'env' | 'ask' | 'stat' | 'realPath'
+>

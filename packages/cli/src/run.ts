@@ -6,23 +6,18 @@
 import { availableParallelism } from 'node:os'
 import { extname, join } from 'node:path'
 import {
-  DIET_PLANS,
   OnadietError,
   checkFolder,
   includeExclude,
-  provisionalFloor,
-  resolvePlan,
   weighFolder,
   type DietPlan,
   type FolderManifest,
-  type FormatAdapter,
   type OnadietErrorCode,
   type SlimRequest,
 } from '@onadiet/core'
-import { pdfAdapter } from '@onadiet/pdf'
-import { imageAdapter, sniffImageFormat, extensionFor } from '@onadiet/image'
-import { svgAdapter } from '@onadiet/svg'
 import { completionScript } from './completion'
+import { loadEngine, type Engine } from './engine'
+import { renderHelp } from './help'
 import { parseArgs, type Options, type RunCommand } from './args'
 import { createDeadline, type Deadline } from './deadline'
 import { fileOutputProblem, folderOutputProblem } from './guards'
@@ -38,6 +33,8 @@ import {
   type OutputTarget,
 } from './output'
 import { runsOnCi, type CliPorts } from './ports'
+import { PLANS_GENTLEST_FIRST, type Verb } from './spec'
+import { VERSION } from './version'
 import { runFolder, listFiles, type DecideFile, type FolderOptions } from './folder'
 import {
   formatCheck,
@@ -50,46 +47,33 @@ import {
   formatWeigh,
 } from './format'
 
+/**
+ * What a run produced. `output` is for standard output (the receipt, a report, help, a completion script) and
+ * `errorOutput` for standard error (why nothing was done). With `--json` an error is the JSON object on
+ * `output`, since that is the machine-readable result, and `errorOutput` stays empty.
+ */
 export interface RunResult {
   readonly code: number
   readonly output: string
+  readonly errorOutput: string
 }
-
-export const HELP = [
-  'onadiet — put your files on a diet.',
-  '',
-  'Usage:',
-  '  diet <file> [--to <size>] [--plan <plan>] [--format <fmt>] [--out <dir>]  slim it (PDF, image, SVG)',
-  '  diet <dir>  [--to-each <size>] [--plan <plan>] [--include/--exclude <globs>]  slim a folder (kept structure)',
-  '  diet weigh <file|dir>                                        what does it weigh? (no writes)',
-  '  diet plan  <file|dir> [--to/--to-each <size>]               dry-run: what it would do',
-  '  diet check <file|dir> --max <size> [--max-total <size>]     CI weigh-in (exit 0/1)',
-  '  diet checkup                                                 which engines are available',
-  '',
-  'Files:   PDF, an image (JPEG/PNG/WebP/AVIF), or SVG. A folder slims each recognized file, copies the rest.',
-  'Options: --to <size> (file) · --to-each <size> (folder, per file) · --to-total <size> (folder budget) · --plan cleanse|balanced|lowcarb|keto|crash',
-  '         --format keep|auto|jpeg|png|webp|avif (images) · --out <dir> · --force (signed PDF) · --json',
-  '         folders: --include/--exclude <globs> · --no-copy-unknown · --concurrency <n> · check --max/--max-total',
-  '         guards: --max-input <size> (skip huge files) · --timeout <ms> (abort a slow slim)',
-  '         speed:  --fast (encode once at the plan quality, skip the size search)',
-  'Docs:    https://github.com/on-a-diet/onadiet',
-  '',
-].join('\n')
 
 export async function run(argv: readonly string[], ports: CliPorts): Promise<RunResult> {
   const parsed = parseArgs(argv)
   try {
     switch (parsed.kind) {
       case 'help':
-        return { code: 0, output: HELP }
+        return done(0, renderHelp(parsed.command, { bold: wantsBold(ports) }))
+      case 'version':
+        return done(0, `${VERSION}\n`)
       case 'completion':
-        return { code: 0, output: completionScript(parsed.shell) }
+        return done(0, completionScript(parsed.shell))
       case 'usage-error':
-        return { code: 3, output: `${parsed.message}\n\n${HELP}` }
+        return usageFail(parsed.message, parsed.json, parsed.command)
       case 'checkup':
-        return {
-          code: 0,
-          output: formatCheckup(
+        return done(
+          0,
+          formatCheckup(
             {
               'pdf (pdf-lib + sharp/mozjpeg)': 'ready',
               'image (sharp: jpeg/png/webp/avif)': 'ready',
@@ -98,14 +82,19 @@ export async function run(argv: readonly string[], ports: CliPorts): Promise<Run
             },
             parsed.json,
           ),
-        }
+        )
       case 'run':
         return await runCommand(parsed.command, parsed.file, parsed.options, ports)
     }
   } catch (error) {
     // run() must always resolve to a RunResult, never reject (the bin awaits it at top level).
-    return { code: 2, output: `diet: ${messageOf(error)}\n` }
+    return fail(2, messageOf(error), argv.includes('--json'))
   }
+}
+
+/** Headings are bold only on a terminal that has not asked for plain text (`NO_COLOR` set and not empty). */
+function wantsBold(ports: CliPorts): boolean {
+  return ports.stdoutIsTerminal === true && (ports.env.NO_COLOR ?? '') === ''
 }
 
 async function runCommand(
@@ -129,10 +118,7 @@ async function runCommand(
   // than silently-ignored flags.
   if (options.toEach !== undefined || options.toTotal !== undefined) {
     const flag = options.toEach !== undefined ? '--to-each' : '--to-total'
-    return {
-      code: 3,
-      output: err(`${flag} is for folders — use --to on a single file`, options.json),
-    }
+    return usageFail(`${flag} is for folders — use --to on a single file`, options.json, command)
   }
 
   if (command === 'check') {
@@ -142,18 +128,18 @@ async function runCommand(
     // the file must satisfy each, i.e. the binding (smaller) budget, so it can't disagree with the folder path.
     const budget = Math.min(options.maxBytes ?? Infinity, options.maxTotal ?? Infinity)
     if (!Number.isFinite(budget)) {
-      return { code: 3, output: err('check needs a budget: --max <size>', options.json) }
+      return usageFail('check needs a budget: --max <size>', options.json, 'check')
     }
     let sized: number
     try {
       sized = await ports.size(file)
     } catch {
-      return { code: 2, output: err(`cannot read "${file}"`, options.json) }
+      return fail(2, `cannot read "${file}"`, options.json)
     }
     const pass = sized <= budget
-    return {
-      code: pass ? 0 : 1,
-      output: formatCheck(
+    return done(
+      pass ? 0 : 1,
+      formatCheck(
         file,
         sized,
         {
@@ -162,7 +148,7 @@ async function runCommand(
         },
         options.json,
       ),
-    }
+    )
   }
 
   // Fail-fast memory guard for the commands that READ + DECODE the file (weigh/slim/plan): reject an oversized
@@ -172,16 +158,14 @@ async function runCommand(
     try {
       sized = await ports.size(file)
     } catch {
-      return { code: 2, output: err(`cannot read "${file}"`, options.json) }
+      return fail(2, `cannot read "${file}"`, options.json)
     }
     if (sized > options.maxInputBytes) {
-      return {
-        code: 2,
-        output: err(
-          `"${file}" is ${sized} bytes — over the --max-input limit (${options.maxInputBytes})`,
-          options.json,
-        ),
-      }
+      return fail(
+        2,
+        `"${file}" is ${sized} bytes — over the --max-input limit (${options.maxInputBytes})`,
+        options.json,
+      )
     }
   }
 
@@ -189,25 +173,24 @@ async function runCommand(
   try {
     bytes = await ports.readFile(file)
   } catch {
-    return { code: 2, output: err(`cannot read "${file}"`, options.json) }
+    return fail(2, `cannot read "${file}"`, options.json)
   }
 
-  const adapter = selectAdapter(bytes)
+  const engine = await loadEngine()
+  const adapter = engine.selectAdapter(bytes)
   if (adapter === null) {
-    return {
-      code: 2,
-      output: err(
-        `"${file}" isn't a supported file (PDF, image: JPEG/PNG/WebP/AVIF, or SVG)`,
-        options.json,
-      ),
-    }
+    return fail(
+      2,
+      `"${file}" isn't a supported file (PDF, image: JPEG/PNG/WebP/AVIF, or SVG)`,
+      options.json,
+    )
   }
 
   if (command === 'weigh') {
     try {
-      return { code: 0, output: formatWeigh(file, await adapter.weigh(bytes), options.json) }
+      return done(0, formatWeigh(file, await adapter.weigh(bytes), options.json))
     } catch (error) {
-      return { code: exitFor(error), output: err(messageOf(error), options.json) }
+      return fail(exitFor(error), messageOf(error), options.json)
     }
   }
 
@@ -219,18 +202,18 @@ async function runCommand(
   const dryRun = command === 'plan'
 
   if (!result.outcome.ok) {
-    return {
-      code: exitForCode(result.outcome.reason),
-      output: formatSlim(file, result, null, { json: options.json, dryRun }),
-    }
+    // A refusal is an error message (standard error); with --json it is the object on standard output.
+    const refusal = formatSlim(file, result, null, { json: options.json, dryRun })
+    const code = exitForCode(result.outcome.reason)
+    return options.json ? done(code, refusal) : { code, output: '', errorOutput: refusal }
   }
   if (result.output === null) {
     // A kept-original success has nothing to write (and so nothing to name or ask about).
-    return { code: 0, output: formatSlim(file, result, null, { json: options.json, dryRun }) }
+    return done(0, formatSlim(file, result, null, { json: options.json, dryRun }))
   }
 
   // The output extension follows the ACTUAL output bytes — a format-switch (png → webp) changes it.
-  const ext = outputExtension(file, result.output)
+  const ext = outputExtension(engine, file, result.output)
   const named = options.output !== undefined // `-o`: the user typed this exact file, so it is replaced
   const planned =
     options.output ??
@@ -251,10 +234,7 @@ async function runCommand(
     // plan never writes or asks: it shows the name a real run would use, and what it would do if it exists.
     const outcome = named ? await namedFileOutcome(ports, planned) : await outcomeFor(outputRequest)
     const destination: Destination = { path: planned, outcome }
-    return {
-      code: 0,
-      output: formatSlim(file, result, null, { json: options.json, dryRun, destination }),
-    }
+    return done(0, formatSlim(file, result, null, { json: options.json, dryRun, destination }))
   }
   let outPath = planned
   if (!named) {
@@ -269,17 +249,14 @@ async function runCommand(
   try {
     await ports.writeFileAtomic(outPath, result.output)
   } catch {
-    return { code: 2, output: err(`cannot write "${outPath}"`, options.json) }
+    return fail(2, `cannot write "${outPath}"`, options.json)
   }
-  return {
-    code: 0,
-    output: formatSlim(file, result, outPath, { json: options.json, dryRun: false }),
-  }
+  return done(0, formatSlim(file, result, outPath, { json: options.json, dryRun: false }))
 }
 
 /** A refusal to write (exit 4: an unsafe or unanswered output). */
 function refused(message: string, json: boolean): RunResult {
-  return { code: 4, output: err(message, json) }
+  return fail(4, message, json)
 }
 
 /** Resolve an existing output; a stop or a cancel becomes the finished result (exit 4, nothing written). */
@@ -300,13 +277,10 @@ async function settle(
     case 'stop':
       return {
         kind: 'refused',
-        result: {
-          code: 4,
-          output: err(resolution.message, json, {
-            reason: OUTPUT_EXISTS,
-            output: resolution.path,
-          }),
-        },
+        result: fail(4, resolution.message, json, {
+          reason: OUTPUT_EXISTS,
+          output: resolution.path,
+        }),
       }
   }
 }
@@ -350,23 +324,19 @@ async function runFolderMode(
   // points at the two folder targets — never silently dropped. `--to-each` = per-file cap; `--to-total` = the
   // whole-tree budget (both below).
   if (options.targetBytes !== undefined) {
-    return {
-      code: 3,
-      output: err(
-        'a folder needs --to-each (per file) or --to-total (whole tree), not --to',
-        options.json,
-      ),
-    }
+    return usageFail(
+      'a folder needs --to-each (per file) or --to-total (whole tree), not --to',
+      options.json,
+      command,
+    )
   }
 
   // `-o` names one file, so on a folder it is a usage error that points at `--out`.
   if (options.output !== undefined) {
-    return {
-      code: 3,
-      output: err('-o names one output file — a folder needs --out <dir>', options.json),
-    }
+    return usageFail('-o names one output file — a folder needs --out <dir>', options.json, command)
   }
 
+  const engine = await loadEngine()
   const dryRun = command === 'plan'
   // Where the output goes (and what to do if something is there) is settled by `settleFolder`: at once for a
   // per-file run, but only after the plan sweep for `--to-total`, whose folder is named after the chosen plan.
@@ -392,6 +362,7 @@ async function runFolderMode(
       if (problem !== null) return refused(problem, options.json)
     }
     return runFolderBudget(
+      engine,
       dir,
       options.toTotal,
       options,
@@ -409,7 +380,7 @@ async function runFolderMode(
 
   // Per-file run: `--to-each` sets each file's byte target (reusing the adapter's dual-constraint search);
   // without it, files slim by `--plan` alone.
-  const decide = makeDecide(requestFor(options.plan, options, options.toEach, signal, true))
+  const decide = makeDecide(engine, requestFor(options.plan, options, options.toEach, signal, true))
   let manifest
   try {
     manifest = await runFolder(
@@ -423,19 +394,19 @@ async function runFolderMode(
       decide,
     )
   } catch (error) {
-    return { code: 2, output: err(`folder run failed: ${messageOf(error)}`, options.json) }
+    return fail(2, `folder run failed: ${messageOf(error)}`, options.json)
   }
   // An aborted (timed-out/cancelled) run left an arbitrary suffix of files unprocessed — the manifest is
   // honest about it (skipped 'aborted' entries), but exit non-zero so a CI/script doesn't read it as success.
   // A file that could not be read, staged or written fails the run the same way; the report still lists all.
-  return {
-    code: aborted(signal) || manifest.totals.failed > 0 ? 2 : 0,
-    output: formatFolder(dir, outputDir, manifest, {
+  return done(
+    aborted(signal) || manifest.totals.failed > 0 ? 2 : 0,
+    formatFolder(dir, outputDir, manifest, {
       json: options.json,
       dryRun,
       ...(destination !== undefined ? { destination } : {}),
     }),
-  }
+  )
 }
 
 /** Where a folder run writes: the folder, what `plan` reports about it, and which existing files to keep. */
@@ -526,9 +497,9 @@ function requestFor(
 }
 
 /** The folder `decide` callback for a fixed request: classify by content, slim, map to a folder outcome. */
-function makeDecide(request: SlimRequest): DecideFile {
+function makeDecide(engine: Engine, request: SlimRequest): DecideFile {
   return async (_relPath, bytes) => {
-    const adapter = selectAdapter(bytes)
+    const adapter = engine.selectAdapter(bytes)
     if (adapter === null) return { action: 'copied', output: null } // not a recognized type
     const result = await adapter.slim(bytes, request)
     if (!result.outcome.ok) {
@@ -544,9 +515,9 @@ function makeDecide(request: SlimRequest): DecideFile {
     }
     if (result.output === null) return { action: 'kept', output: null, plan: result.outcome.plan }
     // A real format switch (png→webp) renames the output; a same-format re-encode keeps the name.
-    const inFmt = sniffImageFormat(bytes)
-    const outFmt = sniffImageFormat(result.output)
-    const newExt = outFmt !== null && outFmt !== inFmt ? extensionFor(outFmt) : undefined
+    const inFmt = engine.sniffImageFormat(bytes)
+    const outFmt = engine.sniffImageFormat(result.output)
+    const newExt = outFmt !== null && outFmt !== inFmt ? engine.extensionFor(outFmt) : undefined
     return {
       action: 'slimmed',
       output: result.output,
@@ -567,15 +538,6 @@ function aborted(signal?: AbortSignal): boolean {
 }
 
 /**
- * Every plan, gentlest first: highest quality floor first (`cleanse`, `lowcarb`, `balanced`, `keto`, `crash`).
- * Derived from the floors rather than from `DIET_PLANS`, whose order lists the default second, so the budget
- * sweep's "first plan that fits is the gentlest" can't drift from the plans themselves.
- */
-export const PLANS_GENTLEST_FIRST: readonly DietPlan[] = [...DIET_PLANS].sort(
-  (a, b) => provisionalFloor(resolvePlan(b)) - provisionalFloor(resolvePlan(a)),
-)
-
-/**
  * `--to-total` — the uniform-quality whole-folder budget, realized as a plan-sweep. Slim the whole tree at
  * each plan gentlest→aggressive (dry-run, so nothing is written yet); the **gentlest plan whose whole-folder
  * total fits the budget wins** (that's the highest quality that fits), then it's applied for real. If even
@@ -583,6 +545,7 @@ export const PLANS_GENTLEST_FIRST: readonly DietPlan[] = [...DIET_PLANS].sort(
  * TARGET_INFEASIBLE). The plan is a coarse dial; a fine-grained per-file allocation is a later refinement.
  */
 async function runFolderBudget(
+  engine: Engine,
   dir: string,
   budget: number,
   options: Options,
@@ -607,7 +570,7 @@ async function runFolderBudget(
         ports,
         // A dry run writes nothing, so its output folder is never touched (the real one is not known yet).
         { ...baseFolderOpts, outputDir: dir, dryRun: true },
-        makeDecide(requestFor(plan, searchOptions, undefined, signal, true)),
+        makeDecide(engine, requestFor(plan, searchOptions, undefined, signal, true)),
       )
       if (m.totals.outputBytes <= budget) {
         winner = { plan, manifest: m }
@@ -620,21 +583,21 @@ async function runFolderBudget(
     // aggregateFolder EXCLUDES from the totals, so the measured total is a meaningless under-count that would
     // spuriously "fit" any budget. Refuse honestly rather than fabricate a fit/infeasible verdict.
     if (aborted(signal)) {
-      return { code: 2, output: err(abortedBudgetMessage, options.json) }
+      return fail(2, abortedBudgetMessage, options.json)
     }
     if (winner === undefined) {
       // Even the most aggressive plan overflows — the un-slimmable/floor-bound bytes exceed the budget.
-      return {
-        code: 1,
-        // Nothing fits, so nothing is written and nothing is asked: the folder is never settled.
-        output: formatFolderBudget(
+      // Nothing fits, so nothing is written and nothing is asked: the folder is never settled.
+      return done(
+        1,
+        formatFolderBudget(
           dir,
           options.out ?? dir,
           budget,
           { kind: 'infeasible', manifest: smallest! },
           { json: options.json, dryRun },
         ),
-      }
+      )
     }
     // The folder is named after the plan that won, so it is settled only now: the question (or the stop) comes
     // after the sweep and before the first write.
@@ -653,12 +616,12 @@ async function runFolderBudget(
             dryRun: false,
             ...(keepExisting !== undefined ? { keepExisting } : {}),
           },
-          makeDecide(requestFor(winner.plan, searchOptions, undefined, signal, true)),
+          makeDecide(engine, requestFor(winner.plan, searchOptions, undefined, signal, true)),
         )
     // The write pass could also be truncated by the deadline (an all-skipped tree writes nothing) — same
     // dishonest-verdict risk as the sweep above, so refuse honestly here too.
     if (aborted(signal)) {
-      return { code: 2, output: err(abortedBudgetMessage, options.json) }
+      return fail(2, abortedBudgetMessage, options.json)
     }
     // The fit was decided on the sweep's dry-run; the write pass re-walks + re-slims the tree, so re-assert
     // the budget on what was ACTUALLY written. If the tree changed underneath us (a file added/grown between
@@ -670,29 +633,29 @@ async function runFolderBudget(
     // so "even crash overflows" holds regardless.
     const failed = manifest.totals.failed > 0
     if (!dryRun && manifest.totals.outputBytes > budget) {
-      return {
-        code: failed ? 2 : 1,
-        output: formatFolderBudget(
+      return done(
+        failed ? 2 : 1,
+        formatFolderBudget(
           dir,
           outputDir,
           budget,
           { kind: 'overran', plan: winner.plan, manifest },
           { json: options.json, ...dry },
         ),
-      }
+      )
     }
-    return {
-      code: failed ? 2 : 0,
-      output: formatFolderBudget(
+    return done(
+      failed ? 2 : 0,
+      formatFolderBudget(
         dir,
         outputDir,
         budget,
         { kind: 'fit', plan: winner.plan, manifest },
         { json: options.json, ...dry },
       ),
-    }
+    )
   } catch (error) {
-    return { code: 2, output: err(`folder run failed: ${messageOf(error)}`, options.json) }
+    return fail(2, `folder run failed: ${messageOf(error)}`, options.json)
   }
 }
 
@@ -730,7 +693,7 @@ async function sizedEntries(
 /** `diet weigh <dir>` — a size overview (per-file, by-kind breakdown, folder total). Read-only, exit 0. */
 async function runFolderWeigh(dir: string, options: Options, ports: CliPorts): Promise<RunResult> {
   const report = weighFolder(await sizedEntries(dir, options, ports))
-  return { code: 0, output: formatFolderWeigh(dir, report, options.json) }
+  return done(0, formatFolderWeigh(dir, report, options.json))
 }
 
 /** `diet check <dir> --max/--max-total` — a CI gate: exit 1 if any per-file or the whole-tree budget breaks. */
@@ -740,7 +703,7 @@ async function runFolderCheck(dir: string, options: Options, ports: CliPorts): P
     options.maxBytes,
     options.maxTotal,
   )
-  return { code: report.pass ? 0 : 1, output: formatFolderCheck(dir, report, options.json) }
+  return done(report.pass ? 0 : 1, formatFolderCheck(dir, report, options.json))
 }
 
 /** Human phrasing for the refuse reasons a folder file can hit (manifest + report); falls back to the code. */
@@ -753,19 +716,11 @@ const REFUSE_REASON: Partial<Record<OnadietErrorCode, string>> = {
   // ABORTED is handled in makeDecide as a skip, so it never reaches this refuse-reason map.
 }
 
-/** First adapter whose sniff matches the input, or `null` if it's not a PDF, raster image, or SVG. */
-function selectAdapter(bytes: Uint8Array): FormatAdapter | null {
-  if (pdfAdapter.detect(bytes)) return pdfAdapter
-  if (imageAdapter.detect(bytes)) return imageAdapter
-  if (svgAdapter.detect(bytes)) return svgAdapter
-  return null
-}
-
 /** The output's extension: it follows the produced bytes — for an image that switched format (e.g. png →
  * webp) it is the new format's extension, so the file is named honestly. */
-function outputExtension(file: string, output: Uint8Array): string {
-  const outFormat = sniffImageFormat(output)
-  return outFormat ? `.${extensionFor(outFormat)}` : extname(file)
+function outputExtension(engine: Engine, file: string, output: Uint8Array): string {
+  const outFormat = engine.sniffImageFormat(output)
+  return outFormat ? `.${engine.extensionFor(outFormat)}` : extname(file)
 }
 
 /** Map an engine error code to a process exit code (exported for a deterministic exit-code test). */
@@ -791,8 +746,32 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function err(message: string, json: boolean, extra: Record<string, string> = {}): string {
-  return json
-    ? `${JSON.stringify({ ok: false, ...(extra.reason !== undefined ? { reason: extra.reason } : {}), error: message, ...(extra.output !== undefined ? { output: extra.output } : {}) })}\n`
-    : `diet: ${message}\n`
+/** A finished result with text for standard output only. */
+function done(code: number, output: string): RunResult {
+  return { code, output, errorOutput: '' }
+}
+
+/** An error: a `diet: ` line on standard error, or with `--json` the error object on standard output. */
+function fail(
+  code: number,
+  message: string,
+  json: boolean,
+  extra: Record<string, string> = {},
+): RunResult {
+  if (!json) return { code, output: '', errorOutput: `diet: ${message}\n` }
+  const object = {
+    ok: false,
+    ...(extra.reason !== undefined ? { reason: extra.reason } : {}),
+    error: message,
+    ...(extra.output !== undefined ? { output: extra.output } : {}),
+  }
+  return done(code, `${JSON.stringify(object)}\n`)
+}
+
+/** A usage error (exit 3): the message and one line pointing at the help for the command typed. */
+function usageFail(message: string, json: boolean, command?: Verb): RunResult {
+  if (json) return fail(3, message, true)
+  const help =
+    command === undefined || command === 'slim' ? 'diet --help' : `diet ${command} --help`
+  return { code: 3, output: '', errorOutput: `diet: ${message}\nRun ${help} to see the options.\n` }
 }

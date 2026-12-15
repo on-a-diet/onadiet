@@ -41,7 +41,8 @@ describe('diet completion (parse and run)', () => {
     expect(ok.output).toBe(completionScript('bash'))
     const bad = await run(['completion'], noPorts)
     expect(bad.code).toBe(3)
-    expect(bad.output).toContain('zsh or bash')
+    expect(bad.errorOutput).toContain('zsh or bash')
+    expect(bad.output).toBe('')
   })
 })
 

@@ -5,7 +5,14 @@
  * the dist files). Guards a broken exports map or a CJS/ESM interop regression before it can ship.
  * Run via `pnpm smoke` (after build) or in CI after the build step.
  */
+const { spawnSync } = require('node:child_process')
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
+
+const cliVersion = JSON.parse(
+  readFileSync(join(__dirname, '../packages/cli/package.json'), 'utf8'),
+).version
 
 async function check(label, mod) {
   for (const name of [
@@ -29,6 +36,25 @@ async function checkCli(label, mod) {
   const res = await mod.run(['--help'], mod.nodePorts)
   if (res.code !== 0 || !res.output.includes('diet'))
     throw new Error(`${label}: cli run(--help) failed`)
+  // The version is baked in at build time, so it must match package.json in both bundles.
+  const version = await mod.run(['--version'], mod.nodePorts)
+  if (version.code !== 0 || version.output !== `${cliVersion}\n`)
+    throw new Error(`${label}: cli run(--version) is not ${cliVersion}`)
+  // A usage error leaves standard output empty and says why on standard error.
+  const bad = await mod.run(['--not-a-flag'], mod.nodePorts)
+  if (bad.code !== 3 || bad.output !== '' || !bad.errorOutput.includes('--not-a-flag'))
+    throw new Error(`${label}: cli usage error is not on standard error`)
+}
+
+/** The installed `diet` binary writes each stream where the result says. */
+function checkBin() {
+  const bin = join(__dirname, '../packages/cli/bin/diet.js')
+  const version = spawnSync(process.execPath, [bin, '--version'], { encoding: 'utf8' })
+  if (version.status !== 0 || version.stdout !== `${cliVersion}\n` || version.stderr !== '')
+    throw new Error('bin: diet --version is wrong')
+  const bad = spawnSync(process.execPath, [bin, 'completion', 'fish'], { encoding: 'utf8' })
+  if (bad.status !== 3 || bad.stdout !== '' || bad.stderr === '')
+    throw new Error('bin: diet completion fish must exit 3 with empty standard output')
 }
 
 async function checkPdf(label, mod) {
@@ -91,6 +117,8 @@ async function main() {
   await checkImage('import', imageEsm)
   const svgEsm = await import('@onadiet/svg')
   await checkSvg('import', svgEsm)
+
+  checkBin()
 
   // touch pathToFileURL so the import above is unmistakably real Node ESM, not bundler magic
   void pathToFileURL(__filename)
