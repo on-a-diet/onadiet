@@ -23,6 +23,10 @@ catalog:
   husky: ^9.1.7
   lint-staged: ^17.6.3
 
+# Forces the fixed css-what for svgo and for css-select 6, which still ask for css-what 7.
+overrides:
+  css-what: ^8.1.0
+
 # Supply-chain cooldown: never resolve a version published less than 7 days ago, even on a frozen install. A
 # compromised release is usually caught and yanked within days. In MINUTES.
 minimumReleaseAge: 10080
