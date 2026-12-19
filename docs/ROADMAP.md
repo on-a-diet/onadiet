@@ -110,13 +110,43 @@ same-named file in an `--out` folder, is asked about at a terminal and otherwise
 would do, and refuses what a real run refuses. A folder output that contains the input is refused. A real-terminal
 test drives the question through a pseudo-terminal. See
 [Output names and existing outputs](./guide/cli.md#output-names-and-existing-outputs). Follow-ups: the `--help`
-screen rendered from the spec; `--in-place`, `--backup` and `--quiet` remain future work.
+screen rendered from the spec (built, below); `--in-place`, `--backup` and `--quiet` remain future work.
+
+**The help screen, `--version` and errors on standard error, built (not yet released; in the same unreleased
+version).** `diet --help` is rendered from the CLI spec (`packages/cli/src/help.ts`): grouped, at most 80 columns,
+plans from least to most saving. `diet <command> --help` prints one command's options and an example; `-v,
+--version` prints the version taken from `package.json` at build time. Errors, usage errors, refusals, the stop and
+cancel messages go to standard error with standard output empty (with `--json` the error object stays on standard
+output); a usage error is the message plus one pointer line. Help, version, completion and usage errors load no
+engine. `diet help [command]` prints the same screens as `--help`, `help` is a command word (a file named `help`
+slims as `diet ./help`), and a long description wraps under its label. `diet checkup` loads each engine package and
+exits 2 when one cannot load (it used to print a fixed `ready`). A reader that closes early no longer crashes `diet`
+with `write EPIPE`. Breaking for scripts and library users: messages moved to standard error, and `RunResult` gains
+`errorOutput` and `HELP` is gone.
+
+Deferred from the review of this change (2026-12-15), all low:
+
+- _low_ · no support for `--` as the end of options, so a file named `-x` can only be slimmed as `./-x`. Fix with the
+  next parser change.
+- _low_ · a refusal line in human mode, such as `card.png: TARGET_INFEASIBLE — …`, lacks the `diet: ` prefix that
+  every other message carries. Fix with the next message pass.
+- _low_ · one engine package that fails to load (a broken `sharp` install) blocks every format, and the error gives no
+  hint to reinstall; `diet checkup` now names the failing engine. Load only the adapter the input needs, and add the
+  hint, with the next engine-loading change.
+- _low_ · with `sharp` broken, `diet checkup` reports `svg: ready` although slimming an SVG fails too, because every
+  engine loads together. It still exits 2. Fix with the same engine-loading change.
+- _low_ · the signed-PDF refusal tells a CLI user to "pass allowSigned", the library option; it should name `--force`.
+  Fix with the next message pass.
+- _low_ · a corrupt PDF shows a raw internal error ("Cannot read properties of undefined"). Give it a plain message
+  with the next message pass.
+- _low_ (docs) · the Skill and the folders guide say form PDFs are refused; a form PDF is slimmed and keeps its fields.
+  Check which is intended, then make the docs match.
+- _low_ (docs) · the Skill does not say which version it needs; `-o` and stopping on an existing output need 0.3.0.
 
 **Shell tab completion, shipped.** `diet completion <zsh|bash>` prints a completion script generated from one
 declarative CLI spec (`packages/cli/src/spec.ts`: verbs, flags, value kinds, descriptions, applicable verbs). A
 drift test keeps the spec and the argument parser in step in both directions. Follow-ups:
 
-- Render `--help` from the same spec, so the help text cannot drift from the parser either.
 - Completion for fish and PowerShell. Only zsh and bash are supported, so a Homebrew formula that asks for fish
   completion would fail.
 
@@ -465,7 +495,7 @@ the pure arg parser, JSON receipts for every verb, and the infeasible→exit-1 /
 
 - _resolved_ · The CLI-spec flags that were never implemented are no longer documented — cli.md / getting-started.md / folders.md now match the parser. The glob filters (`--include` / `--exclude` / `--copy-unknown` / `--no-copy-unknown`) **shipped** in v0.3. `--in-place` / `--backup` / `--overwrite` / `--keep-tree` are **abandoned by design** — they conflict with the safe-by-default invariants (never touch the original; folder output is always a new tree; structure always preserved). `--min-savings` / `--quiet` / `--verbose` remain unimplemented and optional (revisit only if asked).
 - _minor_ · **Folder mode** (`diet <dir>`, `--max-total`/`--to-total`) → **v0.3** (folders & budgets). Rejected with a clear message for now.
-- _nit_ · Diagnostics all go to stdout; the spec wants human logs on **stderr**, JSON on stdout. → post-v0.1 (needs a `{code, stdout, stderr}` shape).
+- _resolved_ · Diagnostics all went to stdout. Errors now go to stderr and `RunResult` carries `{ code, output, errorOutput }` (0.3.0); with `--json` the error object stays on stdout.
 - _nit_ · `writeFileAtomic` doesn't `fsync` (post-crash the output could be zero-length; the original is always safe) and doesn't preserve the source's file mode; `--out` doesn't `mkdir -p`. → post-v0.1.
 
 **Dependabot × pnpm catalog (2026-07).** Dependabot has **no pnpm-catalog support** — it rewrites a
@@ -624,7 +654,7 @@ recode-tier limitation (fast forgoes the lossless→JPEG recode, so a Flate-stor
 savings) is now documented in the CLI + perf specs. Hardening: the budget sweep's `requestFor` now strips `fast`
 so a future guard change can't corrupt the "which plan fits" verdict (defense in depth for a low-severity finding).
 
-- _[minor]_ · **Single-file `--out <dir>` to a _missing_ directory fails** (`cannot write …`, exit 2) instead of
+- _[minor]_ · **Single-file `--out <folder>` to a _missing_ folder fails** (`cannot write …`, exit 2) instead of
   creating it, whereas folder mode mkdirs its output root. Pre-existing (not caused by the fast path), surfaced during its
   e2e. A user running `diet photo.jpg --out ./slim` expects `./slim` created. Mkdir the parent in the single-file
   write path (mirror folder mode). → v0.4.x.
@@ -715,9 +745,7 @@ asked when `CI` is set. **Deferred:**
 - _low_ · an output folder path that is a regular file reports `0 B → 0 B` and exits 2. Fail early with a clear
   message. Fix with the next output change.
 - _low_ · messages show a path as the user typed it in some places and absolute in others (default folders are
-  absolute). Fix with the help-screen change.
-- _low_ · `--out` to a missing folder fails with an unhelpful `cannot write` for one file (before this change too).
-  Fix with the next output change.
+  absolute). Still open after the help-screen change.
 - _low_ · `stat` on the ports overlaps `size` and `isDirectory`. Fold them together in a ports cleanup.
 - _low_ · two in-memory fakes exist in the tests (`tests/index.test.ts` and `tests/fake-ports.ts`). Merge them into
   `fake-ports`.

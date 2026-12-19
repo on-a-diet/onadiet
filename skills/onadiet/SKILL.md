@@ -42,14 +42,14 @@ npx --yes onadiet report.pdf --to 5mb --json
 
 `--to` accepts sizes like `500kb`, `5mb`, `1.5mb`. Output is written **next to the
 input** as a new file whose name carries the plan (e.g. `report-balanced-diet.pdf`)
-unless you pass `-o <file>` or `--out <dir>` — the original is never touched.
+unless you pass `-o <file>` or `--out <folder>` — the original is never touched.
 
 **If the output already exists, `diet` stops** (exit `4`, nothing written). `diet` asks a question
 (replace, rename or cancel) only when stdin and stderr are both terminals, `--json` is off and the `CI`
 environment variable is not set. An agent is never asked, so decide what you mean and say it:
 
 - `-o <file>` — choose the exact output name (replaces that file if it exists, never the input).
-- `--out <dir>` — put the output in another folder; use a new or empty one. If `<dir>` already holds a
+- `--out <folder>` — put the output in another folder; use a new or empty one. If `<folder>` already holds a
   same-named file (for a folder, any file diet would write), `diet` stops there too, so choose another `--out`
   or remove the old files.
 
@@ -86,14 +86,15 @@ Interpret it like this:
   file is already under the target); the original is untouched and nothing new was
   written. Say so plainly — don't claim a saving.
 - **`ok: true` with `inputBytes`/`outputBytes`** → a real slim. Report `savedPercent`
-  (already computed, one decimal) and `output` (where it landed; `null` on a
-  `--plan`/dry-run). `method` is a short human-readable description of what it did.
+  (already computed, one decimal) and `output` (where it landed; `null` for the
+  `diet plan` dry run). `method` is a short human-readable description of what it did.
 
 Never claim a saving unless the receipt shows `outputBytes` below `inputBytes`.
 
-**Guard your parse:** a malformed command (bad size, missing budget) prints plain
-help text and exits `3` — that output is **not** JSON. Check the exit code (or that
-stdout starts with `{`) before parsing.
+**Guard your parse:** without `--json`, a malformed command (bad size, missing budget)
+prints one message line and a pointer to `--help` on stderr, leaves stdout empty and
+exits `3`. With `--json` every error, usage errors included, is the JSON object on
+stdout (`ok: false`). Check the exit code before parsing.
 
 ### Folder runs return a different shape
 
@@ -105,7 +106,7 @@ A folder run reports per-file results plus totals — the overall before/after l
   "ok": true,
   "action": "slim",
   "input": "./assets",
-  "output": "./assets",
+  "output": "/path/to/assets-balanced-diet",
   "files": [
     {
       "path": "photo.jpg",
@@ -191,8 +192,8 @@ the gentle end; `balanced` (default) trades more quality for more shrink; `keto`
 
 ## Troubleshooting
 
-- **Check what's built in** → `diet checkup` prints a static readiness report of the
-  bundled engines (pdf / image / svg — all ship ready; nothing to install).
+- **Check what's built in** → `diet checkup` loads each bundled engine (pdf / image / svg) and
+  reports `ready`, or `not available` with the reason (exit 2). Nothing is installed separately.
 - **`ok: false` (target infeasible)** → the target is too small to hit without
   visible loss. Report that honestly; suggest a larger `--to`, or `--plan crash` only
   if the user accepts more aggressive loss.

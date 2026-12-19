@@ -10,15 +10,35 @@ frozen history up to 0.1.1; new entries go here.
 
 ### Added
 
+- **`onadiet`:** a readable `diet --help`, rendered from the same description of the CLI as the parser and tab
+  completion, so it cannot drift from them. Bare `diet`, `-h` and `--help` print a screen of at most 80 columns,
+  grouped into usage, commands, plans (from least to most saving, each with its meaning, and a `--plan <plan>` line
+  naming the default, `balanced`), targets, check budgets, output, folders, safety and speed, examples and a footer.
+  A description too long for its line wraps onto an aligned line below, and the flags that can surprise say so: `-o`
+  replaces the file if it exists (never the input), `--force` breaks a signed PDF's signature and drops the quality
+  floors, `--timeout` is one limit for the whole run, `--max-input` skips a larger file in a folder and refuses it
+  alone, `--format` says what `keep` and `auto` do, and `--include` and `--exclude` take comma-separated globs.
+  `diet <command> --help` (`weigh`, `plan`, `check`, `checkup`, `completion`, `help`) prints that command's usage,
+  only the options that apply to it with all their aliases, and one example; `diet check` shows that it needs
+  `--max <size>` or `--max-total <size>`. `diet <file> --help` prints the main screen, and so do `diet help` and
+  `diet help <command>` for the screens of `<command> --help`. Headings are bold only when standard output is a
+  terminal and `NO_COLOR` is unset or empty. `-v, --version` prints the package version and exits 0 (it was a usage
+  error). Help, version, completion and usage errors no longer load the PDF, image and SVG engines, so they
+  answer in about 0.05 s instead of about 0.3 s (measured: `diet --version` on one machine). A reader that closes
+  early (`diet --help | head -1`) no longer makes `diet` print a `write EPIPE` stack trace; its exit code is kept.
+  `--plan` with nothing after it says it needs a value, and the plans in that message come in the same order as in
+  help.
+
 - **`onadiet`:** `-o, --output <file>` names the single-file output exactly and replaces it if it exists (a usage
   error on a folder, and with `--out` together). The default output (`report-balanced-diet.pdf`, or a same-named
   file inside `--out`) is never replaced silently: a person at a terminal is asked `Replace it, rename the new
   file, or cancel? [r/n/C]` (`n` offers a typed or suggested new name); a script, an agent, `--json` or a build
   server (the `CI` environment variable set to anything but empty, `false` or `0`) is never asked and stops instead.
   A folder asks once, before slimming: about the default folder `photos-balanced-diet/` when it exists, or, for
-  `--out <dir>`, about the files in `<dir>` with the same names as files diet would write (`n` suggests `<dir>-2`).
+  `--out <folder>`, about the files in `<folder>` with the same names as files diet would write (`n` suggests
+  `<folder>-2`).
   A format switch that later lands on an existing file the answer did not cover is skipped, never replaced. The
-  question is on standard error; the stop and cancel messages are printed with the other messages, exit `4`. With
+  question is on standard error, and so are the stop and cancel messages (exit `4`). With
   `--json` the error gains `"reason": "OUTPUT_EXISTS"` and the `output` path, and a success receipt's `output` is
   the file actually written. `diet plan` shows the name a real run would write and what it would do when something
   is there (`ask`, `stop`, `replace it`, `write into it`), and refuses what a real run refuses. The `--timeout`
@@ -27,9 +47,11 @@ frozen history up to 0.1.1; new entries go here.
 - **`onadiet`:** shell tab completion. `diet completion zsh` and `diet completion bash` print a completion script that
   completes the commands, the options for the command being typed, the `--plan` and `--format` values, and paths. A
   missing or unknown shell is a usage error (exit 3) that names the valid shells. `completion` is now a command word,
-  so slim a file named `completion` with `diet ./completion`. The scripts are generated from one declarative
-  description of the CLI that a test keeps in step with the argument parser. For library users, `COMMANDS` and the
-  `Command` type now include `'completion'`, so an exhaustive `switch` over `Command` needs a new case.
+  so slim a file named `completion` with `diet ./completion`; `help` is a command word too, so use `diet ./help`
+  for a file named `help`, and tab completion offers `help` as a first word. The scripts are generated from one
+  declarative description of the CLI that a test keeps in step with the argument parser. For library users,
+  `COMMANDS` and the `Command` type now include `'completion'` and `'help'`, so an exhaustive `switch` over
+  `Command` needs a new case for each.
 - **`onadiet`, `@onadiet/pdf`, `@onadiet/core`:** a readability floor for PDF page images. The lossy plans never
   downscale a page image below a minimum effective resolution, measured at the size the image is drawn on the page:
   `lowcarb` 200 ppi, `balanced` 150, `keto` 120 (`cleanse` and `crash` have none), so small print stays legible. An
@@ -41,26 +63,54 @@ frozen history up to 0.1.1; new entries go here.
 
 ### Changed
 
+- **`onadiet` (breaking for scripts and embedders):** error messages go to standard error and standard output stays
+  empty: usage errors, processing errors, a refusal to slim a file (a signed PDF, an infeasible target), the
+  already-exists stop and a cancelled question. Before, every message was on standard output. **A script that reads
+  a message from standard output** (`msg=$(diet report.pdf)`, `diet report.pdf | grep refused`) must now read
+  standard error: add `2>&1` to get both streams as before, or `2>errors.txt` to keep the messages apart. A script
+  that tests the exit code, or reads a receipt or `check` verdict, needs no change, because the exit codes are the
+  same and a report (a receipt, a `check` verdict, a folder manifest) is still on standard output. With `--json` the
+  error object is on standard output, since it is the machine-readable result, so a script that parses JSON reads
+  the same stream. A usage error used to print the message and then the whole help screen; it is now the message
+  plus one line, `Run diet --help to see the options.` (or `Run diet <command> --help to see the options.`), so a
+  script that wanted the usage text runs `diet --help`. With `--json` a usage error is a JSON object like any other
+  error. `diet completion fish` exits 3 with nothing on standard output, so `source <(diet completion fish)` can
+  never run text as shell code. For library users, `run` resolves to `{ code, output, errorOutput }`: write
+  `output` to standard output and `errorOutput` to standard error (the `diet` binary does), and `run` takes an
+  optional third argument, the loader `diet checkup` uses for each engine package. `HELP` is removed (the screens
+  come from the spec), `Parsed` gains `{ kind: 'version' }`, `help` carries the command and `usage-error` carries
+  `command` and `json`.
+
 - **`onadiet` (breaking below 1.0):** the default output name now carries the plan, always: `report.pdf` becomes
   `report-balanced-diet.pdf` (was `report.diet.pdf`), `--plan keto` gives `report-keto-diet.pdf`, an image that
   switches format gives `photo-keto-diet.webp`, and a folder `photos` becomes `photos-keto-diet/` (was
   `photos.diet/`); a folder slimmed with `--to-total` is named after the plan that fit the budget, such as
-  `photos-keto-diet/`. `--out <dir>` still keeps the original name. An existing default output is no longer
+  `photos-keto-diet/`. `--out <folder>` still keeps the original name. An existing default output is no longer
   replaced silently, and neither is a same-named file in an existing `--out` folder: a script that re-ran `diet` and
   relied on the silent replace now exits `4` and must pass `-o <file>` to name the output or choose another `--out`.
   `diet` still never writes over its input.
-- **`onadiet` library (breaking for embedders below 1.0):** `CliPorts` gains required members `interactive`, `env`,
-  `ask`, `stat` and `realPath`, so a custom implementation passed to `run` must supply them (`nodePorts` does). `PathStat` is
-  exported.
-- **`onadiet`, `@onadiet/pdf`:** PDFs whose images were being taken below those resolutions now save less. On the
-  repository's 9 MB test deck, `balanced` saves about 37% (was about 47%), `lowcarb` about 6% (was about 10%) and
-  `keto` about 48% (was about 59%); `crash` is unchanged at about 64%. `--force` (a floorless request) lifts the
-  readability floor too, and a target that a floor blocks now names the floors that bound.
+- **`onadiet` library (breaking for embedders below 1.0):** `CliPorts` gains required members `interactive`,
+  `stdoutIsTerminal`, `env`, `ask`, `stat` and `realPath`, so a custom implementation passed to `run` must supply
+  them (`nodePorts` does). `PathStat` is exported.
+- **`onadiet`:** `diet checkup` now loads each engine package (PDF, image, SVG) and reports it `ready`, or
+  `not available: <why>` when it cannot load; any engine that is not available makes it exit `2` (it used to print
+  `ready` without trying, and exit `0`), and `--json` carries the same statuses with `ok: false`. A script that
+  gates on `diet checkup` now fails when a codec such as `sharp` is broken, which is the point. Ghostscript is still
+  listed as `not used yet`.
+- **`onadiet`, `@onadiet/pdf` (breaking for size targets):** PDFs whose images were being taken below those resolutions
+  now save less. On the repository's 9 MB test deck, `balanced` saves about 37% (was about 47%), `lowcarb` about 6%
+  (was about 10%) and `keto` about 48% (was about 59%); `crash` is unchanged at about 64%. So a `--to` or `--to-each`
+  target that a plan reached before can now be refused: one file exits `1` with nothing written, and a folder run
+  copies that file through and flags it. `--to-total` may pick a stronger plan to fit. To go smaller, use
+  `--plan keto` or `--plan crash`, raise the target, or pass `--force`, which lifts the readability floor as well as
+  the quality floor. The error names the floors that blocked the target.
 - **`@onadiet/pdf`:** a JPEG whose `/Width` or `/Height` disagrees with its own pixels is left untouched on every
   plan.
 
 ### Fixed
 
+- **`onadiet`:** `--out <folder>` for one file creates the folder when it does not exist, as a folder run does. It
+  failed with `cannot write` before.
 - **`onadiet`:** a folder run whose output folder contains the input (`diet pics --out .` with a `pics/pics/`
   folder present) wrote over the input's own files. It is now refused with exit `4`, like an output inside the input.
 - **`onadiet`:** the checks that keep an output away from the input now look where a path really leads, through

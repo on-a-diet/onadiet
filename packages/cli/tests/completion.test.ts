@@ -41,7 +41,8 @@ describe('diet completion (parse and run)', () => {
     expect(ok.output).toBe(completionScript('bash'))
     const bad = await run(['completion'], noPorts)
     expect(bad.code).toBe(3)
-    expect(bad.output).toContain('zsh or bash')
+    expect(bad.errorOutput).toContain('zsh or bash')
+    expect(bad.output).toBe('')
   })
 })
 
@@ -86,6 +87,12 @@ describe('generated scripts', () => {
     for (const flag of FLAGS) {
       for (const name of flag.names) expect(script).toContain(`'${name}[${flag.description}]`)
     }
+  })
+
+  it('zsh lists help among the commands and completes the commands after it', () => {
+    const script = completionScript('zsh')
+    expect(script).toContain("'help:show help, or help for one command'")
+    expect(script).toContain("'2:command:(weigh plan check checkup completion help)'")
   })
 
   it('zsh completes a file for -o and --output', () => {
@@ -184,6 +191,12 @@ describe.skipIf(BASH === undefined)('bash completion, driven', () => {
     expect(bashComplete(['diet', '['], work).sort()).toEqual(['[ab].png', '[ab]dir'])
     expect(bashComplete(['diet', '--out', '['], work)).toEqual(['[ab]dir'])
     expect(bashComplete(['diet', 'weigh', 'star'], work).sort()).toEqual(['star*.png', 'starX.png'])
+  })
+
+  it('offers help as a first word, and the commands after it', () => {
+    expect(bashComplete(['diet', 'h'])).toEqual(['help'])
+    expect(bashComplete(['diet', 'help', 'c'])).toEqual(['check', 'checkup', 'completion'])
+    expect(bashComplete(['diet', 'help', 'check', ''])).toEqual([])
   })
 
   it('completes the shell after diet completion, and nothing after checkup', () => {

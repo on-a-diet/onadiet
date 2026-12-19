@@ -365,9 +365,13 @@ export function formatFolderCheck(dir: string, report: FolderCheckReport, json: 
   return `${lines.join('\n')}\n`
 }
 
-/** `diet checkup` — which local engines are available. */
-export function formatCheckup(engines: Readonly<Record<string, string>>, json: boolean): string {
-  if (json) return stringify({ ok: true, action: 'checkup', engines })
+/** `diet checkup` — which local engines are available; `ok` is false when one could not load. */
+export function formatCheckup(
+  engines: Readonly<Record<string, string>>,
+  ok: boolean,
+  json: boolean,
+): string {
+  if (json) return stringify({ ok, action: 'checkup', engines })
   const lines = ['onadiet checkup:']
   for (const [name, status] of Object.entries(engines)) lines.push(`  ${name}: ${status}`)
   return `${lines.join('\n')}\n`

@@ -14,6 +14,8 @@ export interface World {
 
 export interface WorldOptions {
   readonly interactive?: boolean
+  /** Standard output is a terminal (default: no, as when piped). */
+  readonly stdoutIsTerminal?: boolean
   /** The environment the run sees (default: empty). */
   readonly env?: Readonly<Record<string, string | undefined>>
   /** Milliseconds a person takes to answer each question (default: none). */
@@ -37,6 +39,7 @@ export function fakeWorld(
   const hasDir = (p: string): boolean => [...files.keys()].some((k) => k.startsWith(`${norm(p)}/`))
   const ports: CliPorts = {
     interactive: opts.interactive ?? false,
+    stdoutIsTerminal: opts.stdoutIsTerminal ?? false,
     env: opts.env ?? {},
     ask: async (question) => {
       asked.push(question)

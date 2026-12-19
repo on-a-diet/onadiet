@@ -50,7 +50,7 @@ describe('cli spec vs parser (drift gate)', () => {
     const found = flagsInParserSource()
     expect(found.length).toBeGreaterThan(15)
     expect(found).toContain('--to-each')
-    expect(found).toContain('-h')
+    expect(found).toContain('--help')
   })
 
   it('every flag in the spec is accepted by the parser', () => {
@@ -75,9 +75,11 @@ describe('cli spec vs parser (drift gate)', () => {
         const ok =
           name === '--help' || name === '-h'
             ? parsed.kind === 'help'
-            : only
-              ? parsed.kind === 'completion'
-              : parsed.kind === 'run' && parsed.file === 'a.pdf'
+            : name === '--version' || name === '-v'
+              ? parsed.kind === 'version'
+              : only
+                ? parsed.kind === 'completion'
+                : parsed.kind === 'run' && parsed.file === 'a.pdf'
         return ok ? [] : [`${name} ${sample.join(' ')}`.trim()]
       })
     })
@@ -106,7 +108,7 @@ describe('cli spec shape', () => {
 
   it('derives the --plan values from the engine', () => {
     const plan = FLAGS.find((flag) => flag.names.includes('--plan'))
-    expect(plan?.value).toEqual({ kind: 'enum', values: DIET_PLANS })
+    expect(plan?.value).toEqual({ kind: 'enum', name: 'plan', values: DIET_PLANS })
   })
 
   it('offers --max only to check, and the output flags to slim and plan', () => {
@@ -137,9 +139,10 @@ describe('cli spec shape', () => {
     for (const word of words) expect(word).toMatch(/^-{0,2}[a-z][a-z0-9-]*$/)
   })
 
-  it('keeps descriptions to one short plain line', () => {
+  it('keeps descriptions to one plain line', () => {
+    // One line for completion; help wraps a long one under its label, so the cap is generous.
     for (const item of [...FLAGS, ...VERBS]) {
-      expect(item.description.length).toBeLessThanOrEqual(70)
+      expect(item.description.length).toBeLessThanOrEqual(120)
       expect(item.description).not.toMatch(/[\n']/)
     }
   })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseArgs } from '../src/index'
+import { PLANS_GENTLEST_FIRST } from '../src/spec'
 
 describe('parseArgs', () => {
   it('treats --to / --under / --goal as the same target', () => {
@@ -21,6 +22,28 @@ describe('parseArgs', () => {
     expect(parseArgs(['a.pdf', '--to']).kind).toBe('usage-error')
     expect(parseArgs(['a.pdf', '--plan', 'bogus']).kind).toBe('usage-error')
     expect(parseArgs(['a.pdf', '--nope']).kind).toBe('usage-error')
+  })
+
+  it('lists the plans in the help order when --plan is wrong', () => {
+    const order = PLANS_GENTLEST_FIRST.join(', ')
+    const parsed = parseArgs(['a.pdf', '--plan', 'bogus'])
+    expect(parsed).toMatchObject({
+      kind: 'usage-error',
+      message: `--plan must be one of: ${order}.`,
+    })
+  })
+
+  it('says --plan needs a value when nothing, or another flag, follows it', () => {
+    const order = PLANS_GENTLEST_FIRST.join(', ')
+    for (const argv of [
+      ['x.pdf', '--plan'],
+      ['x.pdf', '--plan', '--json'],
+    ]) {
+      expect(parseArgs(argv), argv.join(' ')).toMatchObject({
+        kind: 'usage-error',
+        message: `--plan needs a value: ${order}.`,
+      })
+    }
   })
 
   it('does not let --out swallow the following flag', () => {

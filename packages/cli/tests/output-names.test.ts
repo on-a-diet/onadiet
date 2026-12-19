@@ -116,7 +116,7 @@ describe('-o replaces without asking; --out asks like the default', () => {
     for (const spelling of ['logo.svg', './logo.svg']) {
       const res = await run(['logo.svg', '-o', spelling], ports)
       expect(res.code).toBe(4)
-      expect(res.output).toContain('refusing to overwrite the original')
+      expect(res.errorOutput).toContain('refusing to overwrite the original')
     }
     expect(world.writes).toEqual([])
   })
@@ -125,7 +125,7 @@ describe('-o replaces without asking; --out asks like the default', () => {
     const { ports, world } = fakeWorld({ 'pics/a.svg': svg })
     const res = await run(['pics/a.svg', '-o', 'pics'], ports)
     expect(res.code).toBe(4)
-    expect(res.output).toContain('not a folder that contains the input')
+    expect(res.errorOutput).toContain('not a folder that contains the input')
     expect(world.writes).toEqual([])
   })
 
@@ -140,7 +140,7 @@ describe('-o replaces without asking; --out asks like the default', () => {
     const { ports, world } = fakeWorld({ 'pics/a.svg': svg })
     const folder = await run(['pics', '-o', 'x'], ports)
     expect(folder.code).toBe(3)
-    expect(folder.output).toContain('-o names one output file')
+    expect(folder.errorOutput).toContain('-o names one output file')
     const both = await run(['pics/a.svg', '-o', 'x.svg', '--out', 'y'], ports)
     expect(both.code).toBe(3)
     expect(world.writes).toEqual([])
@@ -290,7 +290,7 @@ describe('the question for one file', () => {
       const { ports, world } = setup([answer])
       const res = await run(['logo.svg'], ports)
       expect(res.code).toBe(4)
-      expect(res.output).toContain('cancelled')
+      expect(res.errorOutput).toContain('cancelled')
       expect(world.writes).toEqual([])
       expect(world.files.get('logo-balanced-diet.svg')).toEqual(old)
     },
@@ -338,7 +338,7 @@ describe('no one to ask', () => {
     const { ports, world } = fakeWorld(existing)
     const res = await run(['logo.svg'], ports)
     expect(res.code).toBe(4)
-    expect(res.output).toBe(`diet: ${message}\n`)
+    expect(res.errorOutput).toBe(`diet: ${message}\n`)
     expect(world.writes).toEqual([])
     expect(world.asked).toEqual([])
   })
@@ -373,7 +373,7 @@ describe('no one to ask', () => {
       })
       const res = await run(['logo.svg'], ports)
       expect(res.code).toBe(4)
-      expect(res.output).toBe(`diet: ${message}\n`)
+      expect(res.errorOutput).toBe(`diet: ${message}\n`)
       expect(world.asked).toEqual([])
       expect(world.writes).toEqual([])
     },
@@ -474,7 +474,7 @@ describe('plan shows the name, never writes or asks, and refuses what a real run
     const { ports, world } = fakeWorld({ 'a.svg': svg })
     const res = await run(['plan', 'a.svg', '-o', 'a.svg'], ports)
     expect(res.code).toBe(4)
-    expect(res.output).toContain('refusing to overwrite the original')
+    expect(res.errorOutput).toContain('refusing to overwrite the original')
     expect(res.output).not.toContain('would replace')
     expect(world.writes).toEqual([])
   })
@@ -483,7 +483,7 @@ describe('plan shows the name, never writes or asks, and refuses what a real run
     const { ports } = fakeWorld({ 'pics/a.svg': svg })
     const plan = await run(['plan', 'pics', '--out', 'pics/sub'], ports)
     expect(plan.code).toBe(4)
-    expect(plan.output).toContain('not inside it')
+    expect(plan.errorOutput).toContain('not inside it')
     expect((await run(['pics', '--out', 'pics/sub'], ports)).code).toBe(4)
   })
 
@@ -491,7 +491,7 @@ describe('plan shows the name, never writes or asks, and refuses what a real run
     const { ports } = fakeWorld({ 'pics/a.svg': svg, 'pics/pics/a.svg': svg })
     const plan = await run(['plan', 'pics', '--out', '.'], ports)
     expect(plan.code).toBe(4)
-    expect(plan.output).toContain('not around it')
+    expect(plan.errorOutput).toContain('not around it')
   })
 
   it('a folder plan shows the folder it would write and whether it exists', async () => {
@@ -532,7 +532,7 @@ describe('an existing default output folder', () => {
     const { ports, world } = fakeWorld(existing(), { interactive: true, answers: ['c'] })
     const res = await run(['pics', '--plan', 'keto'], ports)
     expect(res.code).toBe(4)
-    expect(res.output).toContain(`cancelled; nothing written (${out}/ was kept)`)
+    expect(res.errorOutput).toContain(`cancelled; nothing written (${out}/ was kept)`)
     expect(world.asked).toEqual([`${out}/ already exists (2 files).\n${ASK_DIR}`])
     expect(world.writes).toEqual([])
   })
@@ -571,7 +571,7 @@ describe('an existing default output folder', () => {
     const { ports, world } = fakeWorld(existing())
     const text = await run(['pics', '--plan', 'keto'], ports)
     expect(text.code).toBe(4)
-    expect(text.output).toBe(
+    expect(text.errorOutput).toBe(
       `diet: ${out}/ already exists. Remove it, or choose another folder with --out.\n`,
     )
     const json = await run(['pics', '--plan', 'keto', '--json'], ports)
@@ -647,7 +647,7 @@ describe('--out into a folder that has same-named files', () => {
       'Remove them, or choose another folder with --out.'
     const res = await run(['pics', '--out', 'slim'], ports)
     expect(res.code).toBe(4)
-    expect(res.output).toBe(`diet: ${message}\n`)
+    expect(res.errorOutput).toBe(`diet: ${message}\n`)
     const json = await run(['pics', '--out', 'slim', '--json'], ports)
     expect(JSON.parse(json.output)).toEqual({
       ok: false,
@@ -766,7 +766,7 @@ describe('--to-total names the folder after the plan that won', () => {
     const { ports, world } = await budgetWorld({ [`${chosen}/a.png`]: old })
     const res = await run(['pics', '--to-total', '500'], ports)
     expect(res.code).toBe(4)
-    expect(res.output).toContain(`${chosen}/ already exists. Remove it`)
+    expect(res.errorOutput).toContain(`${chosen}/ already exists. Remove it`)
     expect(world.writes).toEqual([])
   })
 

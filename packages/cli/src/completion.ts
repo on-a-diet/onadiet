@@ -28,6 +28,7 @@ export function completionScript(shell: Shell): string {
 const TYPED_VERBS = VERBS.filter((verb) => verb.name !== 'slim')
 
 const shellList = SHELLS.join(' ')
+const commandList = TYPED_VERBS.map((verb) => verb.name).join(' ')
 
 // ---------------------------------------------------------------------------------------------- bash
 
@@ -95,6 +96,8 @@ ${flagCases}
         case "$verb" in
           (completion)
             if [ "$COMP_CWORD" -eq 2 ]; then _diet_words "${shellList}"; fi ;;
+          (help)
+            if [ "$COMP_CWORD" -eq 2 ]; then _diet_words "${commandList}"; fi ;;
           (checkup) ;;
           (*) _diet_files ;;
         esac
@@ -190,6 +193,8 @@ function zshPositionals(verb: Verb): string[] {
       return ['1: :->first', '*:path:_files']
     case 'checkup':
       return ['1:command:(checkup)']
+    case 'help':
+      return ['1:command:(help)', `2:command:(${commandList})`]
     case 'completion':
       return ['1:command:(completion)', `2:shell:(${shellList})`]
     default:

@@ -198,7 +198,8 @@ diet check ./public --max 2mb --max-total 25mb --json
 ```
 
 Exit `0` = under budget, `1` = over — so it gates a pipeline. `--json` prints a machine-readable report on
-stdout (logs go to stderr), so a build step can read exactly what's over.
+stdout, and an error is a JSON object on stdout too (without `--json`, errors go to stderr), so a build step can read
+exactly what's over.
 
 ## For an AI agent
 

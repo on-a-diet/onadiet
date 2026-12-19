@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import sharp from 'sharp'
 import { COMMANDS, run, type CliPorts } from '../src/index'
-import { PLANS_GENTLEST_FIRST, exitForCode } from '../src/run' // internal — not exported from the package
+import { exitForCode } from '../src/run' // internal — not exported from the package
+import { PLANS_GENTLEST_FIRST } from '../src/spec'
 
 /**
  * In-memory ports: reads from a fixed file map, records atomic writes. The map's `/`-separated keys also
@@ -60,6 +61,7 @@ function fakePorts(
     staged,
     asked,
     interactive: opts.interactive ?? false,
+    stdoutIsTerminal: false,
     env: {},
     ask: async (question) => {
       asked.push(question)
@@ -180,15 +182,16 @@ describe('diet CLI — usage', () => {
     for (const argv of [[], ['--help'], ['-h']]) {
       const res = await run(argv, fakePorts())
       expect(res.code).toBe(0)
-      expect(res.output).toContain('onadiet')
-      expect(res.output).toContain('Usage:')
+      expect(res.output).toContain('put your files on a diet')
+      expect(res.output).toContain('Usage')
+      expect(res.errorOutput).toBe('')
     }
   })
 
   it('rejects an unknown option (code 3)', async () => {
     const res = await run(['--nope'], fakePorts())
     expect(res.code).toBe(3)
-    expect(res.output).toContain('unknown option')
+    expect(res.errorOutput).toContain('unknown option')
   })
 
   it('errors when a verb is missing its file (code 3)', async () => {
@@ -203,6 +206,53 @@ describe('diet CLI — usage', () => {
     expect(lower).toContain('image')
     expect(lower).toContain('svg')
     expect(COMMANDS).toContain('checkup')
+  })
+
+  describe('checkup tells the truth about each engine', () => {
+    const failing =
+      (broken: string) =>
+      async (name: string): Promise<unknown> => {
+        if (name === broken) throw new Error('Could not load sharp\nsecond line')
+        return {}
+      }
+
+    it('reports ready for each engine that loads, from the loader it was given', async () => {
+      const seen: string[] = []
+      const res = await run(['checkup'], fakePorts(), async (name) => {
+        seen.push(name)
+        return {}
+      })
+      expect(seen.sort()).toEqual(['@onadiet/image', '@onadiet/pdf', '@onadiet/svg'])
+      expect(res.code).toBe(0)
+      expect(res.output).toContain('pdf (pdf-lib + sharp/mozjpeg): ready')
+      expect(res.output).toContain('image (sharp: jpeg/png/webp/avif): ready')
+      expect(res.output).toContain('svg (svgo): ready')
+    })
+
+    it('names the engine that cannot load and why, still checks the others, and exits 2', async () => {
+      const res = await run(['checkup'], fakePorts(), failing('@onadiet/image'))
+      expect(res.code).toBe(2)
+      expect(res.errorOutput).toBe('')
+      expect(res.output).toContain(
+        'image (sharp: jpeg/png/webp/avif): not available: Could not load sharp\n',
+      )
+      expect(res.output).not.toContain('second line')
+      expect(res.output).toContain('pdf (pdf-lib + sharp/mozjpeg): ready')
+      expect(res.output).toContain('svg (svgo): ready')
+    })
+
+    it('says the same in --json: ok false, each engine with its status', async () => {
+      const res = await run(['checkup', '--json'], fakePorts(), failing('@onadiet/svg'))
+      expect(res.code).toBe(2)
+      expect(JSON.parse(res.output)).toMatchObject({
+        ok: false,
+        action: 'checkup',
+        engines: {
+          'svg (svgo)': 'not available: Could not load sharp',
+          'pdf (pdf-lib + sharp/mozjpeg)': 'ready',
+        },
+      })
+    })
   })
 })
 
@@ -292,7 +342,7 @@ describe('diet CLI — file commands', () => {
     }
     const res = await run(['a.pdf', '--max-input', '1kb'], ports) // the pdf is well over 1 KB
     expect(res.code).toBe(2)
-    expect(res.output).toMatch(/max-input/)
+    expect(res.errorOutput).toMatch(/max-input/)
     expect(reads).toBe(0) // rejected by stat — never read into memory
     expect(base.written.size).toBe(0)
     // weigh also reads+decodes, so the cap applies there too
@@ -333,7 +383,7 @@ describe('diet CLI — file commands', () => {
     const ports = fakePorts({ 'a.pdf': await imagePdf() })
     const res = await run(['a.pdf', '--plan', 'crash', '--timeout', '1'], ports)
     expect(res.code).toBe(2)
-    expect(res.output).toMatch(/abort/i)
+    expect(res.errorOutput).toMatch(/abort/i)
     expect(ports.written.size).toBe(0) // aborted mid-slim → nothing written
     // a generous deadline lets the same slim finish
     expect((await run(['a.pdf', '--plan', 'crash', '--timeout', '60000'], ports)).code).toBe(0)
@@ -364,7 +414,7 @@ describe('diet CLI — file commands', () => {
     const ports = fakePorts({ 'a.pdf': await imagePdf() })
     const res = await run(['a.pdf', '--out', '.', '--plan', 'crash'], ports)
     expect(res.code).toBe(4)
-    expect(res.output).toMatch(/never writes over its input/)
+    expect(res.errorOutput).toMatch(/never writes over its input/)
     expect(ports.written.size).toBe(0)
   })
 
@@ -377,7 +427,7 @@ describe('diet CLI — file commands', () => {
     const ports = fakePorts({ 'a.pdf': await imagePdf() })
     const res = await run(['a.pdf', '--to-each', '500kb'], ports)
     expect(res.code).toBe(3)
-    expect(res.output).toMatch(/--to-each/)
+    expect(res.errorOutput).toMatch(/--to-each/)
   })
 
   it('reports a missing file (code 2)', async () => {
@@ -585,8 +635,8 @@ describe('diet CLI — folder mode', () => {
       ports,
     )
     expect(res.code).toBe(2)
-    expect(res.output).toMatch(/abort/i)
-    expect(res.output).not.toMatch(/fit under/) // never the fit banner
+    expect(res.errorOutput).toMatch(/abort/i)
+    expect(res.errorOutput).not.toMatch(/fit under/) // never the fit banner
     expect(ports.written.size).toBe(0)
   })
 
@@ -1058,7 +1108,7 @@ describe('diet CLI — folder mode', () => {
     const ports = fakePorts({ 'in/a.png': await gradientPng() })
     const bareTo = await run(['in', '--to', '500kb'], ports)
     expect(bareTo.code).toBe(3) // ambiguous on a folder → usage error pointing at --to-each
-    expect(bareTo.output).toMatch(/--to-each/)
+    expect(bareTo.errorOutput).toMatch(/--to-each/)
     expect(
       (await run(['in', '--to-each', '500kb', '--out', 'out', '--plan', 'keto'], ports)).code,
     ).toBe(0)
@@ -1101,7 +1151,7 @@ describe('diet CLI — folder mode', () => {
     const ports = fakePorts({ 'in/a.png': await gradientPng() }, { symlinks: [resolve('out')] })
     const res = await run(['in', '--plan', 'keto', '--out', 'out'], ports)
     expect(res.code).toBe(4)
-    expect(res.output).toMatch(/symlink/)
+    expect(res.errorOutput).toMatch(/symlink/)
     expect(ports.written.size).toBe(0)
   })
 
@@ -1208,6 +1258,6 @@ describe('diet CLI — image routing', () => {
     const ports = fakePorts({ 'x.bin': new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]) })
     const res = await run(['x.bin'], ports)
     expect(res.code).toBe(2)
-    expect(res.output).toContain('supported')
+    expect(res.errorOutput).toContain('supported')
   })
 })

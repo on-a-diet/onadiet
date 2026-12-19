@@ -255,7 +255,7 @@ and `slim` / `plan` still classify it correctly by content. `check` gates every 
 
 ## Flags & glob semantics
 
-Folder-relevant flags: `--out <dir>` · `--include <globs>` · `--exclude <globs>` · `--copy-unknown` /
+Folder-relevant flags: `--out <folder>` · `--include <globs>` · `--exclude <globs>` · `--copy-unknown` /
 `--no-copy-unknown` (default **on**) · `--plan <plan>` · `--format <fmt>` · `--to-each <size>` (per-file cap)
 · `--to-total <size>` (whole-folder budget) · `--concurrency <n>` / `--jobs <n>` (parallelism) ·
 `--max-input <size>` · `check --max` / `--max-total`. A bare `--to` on a folder is a **usage error** that
