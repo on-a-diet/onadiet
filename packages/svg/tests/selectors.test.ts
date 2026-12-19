@@ -43,8 +43,10 @@ describe('the css-what that svgo parses selectors with', () => {
 })
 
 describe('optimizeSvg on a <style> block with a deeply nested selector', () => {
-  // A very deep selector must give a slimmed SVG or a typed refusal, never a raw RangeError out of the stack.
-  it.each([1_000, 5_000])('answers with a result or an OnadietError at depth %i', (depth) => {
+  // This guards svgo's behaviour on deep selectors, not the css-what fix (the test above does that): svgo's own CSS
+  // parser overflows first, from about 1,000 levels, and skips much deeper selectors. Every depth must give a slimmed
+  // SVG or a typed refusal, never a raw RangeError out of the stack.
+  it.each([700, 1_000, 5_000])('answers with a result or an OnadietError at depth %i', (depth) => {
     for (const name of ['not', 'is']) {
       let outcome: unknown
       try {
