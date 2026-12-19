@@ -2,7 +2,7 @@
 
 `onadiet` puts your files on a diet — it shrinks PDFs, images, and whole folders to fit under a size limit, on your machine, with no uploads, safe by default, and with an honest before/after receipt. This guide takes you from install to the everyday commands.
 
-> **Status:** on npm (`v0.2.1`) — early (`0.x`), the API may still move.
+> **Status:** on npm (`v0.3.0`) — early (`0.x`), the API may still move.
 
 ## Table of contents
 
@@ -51,15 +51,15 @@ diet deck.pdf --to 6mb
 ```
 
 ```txt
-slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, q70@50%, q80@50%, q70@70%, q80@85%, q85@50%, q70@85%) → deck-balanced-diet.pdf
+slimmed deck.pdf: 9.0 MB → 5.8 MB (36.1% off, re-encoded 41 images: q70, q70@70%, q70@85%, q80@85%, q75@70%) → deck-balanced-diet.pdf
+  readability: none downscaled below 150 ppi (lowest image 59 ppi, already below)
 ```
 
 It wrote a **new** file (`deck-balanced-diet.pdf`) and left your original alone. That's the default, always. (This is a
-recorded run of the published 0.1.1 release on the 9 MB deck the README measures. Ask that deck for `--to 5mb` and
-that release refuses honestly instead: the smallest it can reach while holding the `balanced` quality floor is
-about 5.01 MB. From 0.3.0, releases also hold a [readability floor](./pdf.md#the-readability-floor) that keeps page
-images at 150 ppi or more under `balanced`, which raises the smallest `balanced` result on this deck to about
-5.7 MB.)
+recorded run of 0.3.0 on the 9 MB deck the README measures. The `readability` line says no page image went below
+150 ppi, the `balanced` plan's [readability floor](./pdf.md#the-readability-floor). Ask that deck for `--to 5mb` and
+it refuses honestly instead: the smallest it can reach while holding the `balanced` quality floor and that readability
+floor is about 5.9 MB.)
 
 ## Everyday commands
 
