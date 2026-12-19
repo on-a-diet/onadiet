@@ -143,7 +143,7 @@ Deferred from the review of this change (2026-12-15), all low:
   Check which is intended, then make the docs match.
 - _low_ (docs) · the Skill does not say which version it needs; `-o` and stopping on an existing output need 0.3.0.
 
-**css-what advisories, fixed in the lockfile only (0.3.1).** svgo 4.1.0 still asks for `css-what` 7 (directly and
+**css-what advisories, fixed in the lockfile only; release held for svgo.** Decided 2026-12-19: no release for this change alone, because it does not reach npm users; 0.3.1 waits for the svgo release below. svgo 4.1.0 still asks for `css-what` 7 (directly and
 through `css-select` 6), and no 7.x release has the fixes for three moderate advisories (stack overflow when parsing or
 serializing a deeply nested selector, and raw structural delimiters re-emitted by the serializer). `pnpm-workspace.yaml`
 now overrides `css-what` to `^8.1.0`; the svg and CLI tests pass and svgo's output on stylesheet-bearing SVGs is
