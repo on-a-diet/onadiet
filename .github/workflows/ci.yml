@@ -55,17 +55,32 @@ jobs:
       - run: pnpm run build
       - run: pnpm run smoke
 
-  # Golden-corpus integration tests slim REAL files through the full pipeline — minutes, not seconds, and
-  # encoder-deterministic, so one Node version is enough. Kept off the PR matrix above to keep the fast gate
-  # fast; runs in parallel as its own job. The heavy part is the PDF golden corpus (a real 9 MB / 224-image
-  # deck ≈ the whole job's wall-clock); the image/svg/cli corpora finish underneath it in ~3-4 min. So the PDF
-  # deck is PATH-GATED: it runs only when the PDF path or core could be affected (or on main, the authoritative
-  # check). Every PR still runs the fast corpora, and the CLI folder corpus exercises the PDF ADAPTER
-  # end-to-end regardless — only the deep 224-image regression sweep is conditional.
-  integration:
+  # Golden-corpus integration tests slim REAL files through the full pipeline: minutes, not seconds, and
+  # encoder-deterministic, so one Node version is enough. They are two jobs that run at the same time, so the
+  # wall-clock is the slower one, not the sum. `integration-fast` runs the image/svg/cli corpora (the CLI folder
+  # corpus exercises the PDF adapter end-to-end). `integration-pdf` runs the PDF golden corpus (a real 9 MB /
+  # 224-image deck), PATH-GATED: only when the PDF path or core could be affected, or on main, the
+  # authoritative check. The job named `integration` is the required status check in the branch ruleset: it
+  # waits for both and passes only when neither failed or was cancelled (a skipped PDF job is fine).
+  integration-fast:
     runs-on: ubuntu-latest
-    # About twice the slowest recent green run on main, where the PDF deck always runs (about 8 minutes).
-    timeout-minutes: 16
+    # About twice the measured run (about 3 minutes).
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # `--filter` is a turbo flag (not a package-script arg), so call turbo directly rather than the wrapper.
+      - run: pnpm exec turbo run test:integration --filter='!@onadiet/pdf'
+
+  integration-pdf:
+    runs-on: ubuntu-latest
+    # About twice the measured run (about 5 minutes with its install).
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -77,16 +92,34 @@ jobs:
               - 'packages/core/**'
               - 'pnpm-lock.yaml'
               - '.github/workflows/ci.yml'
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - if: steps.changes.outputs.pdf == 'true' || github.ref == 'refs/heads/main'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.changes.outputs.pdf == 'true' || github.ref == 'refs/heads/main'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # Fast corpora (image / svg / cli) — always. The CLI folder corpus covers the PDF adapter end-to-end.
-      # `--filter` is a turbo flag (not a package-script arg), so call turbo directly rather than the wrapper.
-      - run: pnpm exec turbo run test:integration --filter='!@onadiet/pdf'
-      # The full PDF golden corpus (9 MB / 224-image deck) — only when the PDF path/core changed, or on main.
+      - if: steps.changes.outputs.pdf == 'true' || github.ref == 'refs/heads/main'
+        run: pnpm install --frozen-lockfile
       - name: PDF golden corpus (path-gated)
         if: steps.changes.outputs.pdf == 'true' || github.ref == 'refs/heads/main'
         run: pnpm exec turbo run test:integration --filter='@onadiet/pdf'
+
+  integration:
+    needs: [integration-fast, integration-pdf]
+    # `always()` so the aggregator still reports when a needed job failed; without it a failed need would leave
+    # this required check skipped.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Fast corpora succeeded, PDF corpus succeeded or was skipped
+        env:
+          FAST: ${{ needs.integration-fast.result }}
+          PDF: ${{ needs.integration-pdf.result }}
+        run: |
+          [ "$FAST" = success ] || { echo "integration-fast finished as '$FAST'"; exit 1; }
+          case "$PDF" in
+            success | skipped) ;;
+            *) echo "integration-pdf finished as '$PDF'"; exit 1 ;;
+          esac
