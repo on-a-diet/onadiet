@@ -84,7 +84,7 @@ if (isMain) {
 
 /** How long, in all, the registry gets to serve every published version before the check fails. */
 export const REGISTRY_WAIT_MS = 12 * 60_000
-const POLL_MS = 20_000
+const POLL_MS = 5_000
 
 /**
  * Poll the registry for one exact version until it resolves or `deadline` (a `now()` time) passes. Returns the
