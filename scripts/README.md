@@ -18,6 +18,7 @@ Each script is described below with what it checks, how to run it, and what a fa
   - [audit-release.mjs](#audit-releasemjs)
   - [verify-tarballs.mjs](#verify-tarballsmjs)
   - [verify-published.mjs](#verify-publishedmjs)
+  - [tree-tested.mjs](#tree-testedmjs)
 
 ## Package smoke test (`smoke.cjs`)
 
@@ -159,6 +160,10 @@ The smoke test above runs in both flows, as the last check before the tarballs a
                                           github-release job
                                             verify-published.mjs    (did it land?)
                                             changelog-section.mjs   (the Release notes)
+
+ before the tag push (a person or agent, locally)
+ ────────────────────────────────────────────────
+ tree-tested.mjs <merge sha>   (is this commit a squash of an already-tested head?)
 ```
 
 Every script exits 0 on success and non-zero on any failure, and each fails closed: input it cannot read is an error,
@@ -259,7 +264,8 @@ LEAK_NEEDLES_FILE=.leak-needles node scripts/verify-tarballs.mjs --require-extra
 
 Reads the public npm registry after the publish and fails unless the set published equals `PUBLISHED_PACKAGES`, every
 package resolves at its version, and every one carries a provenance attestation. Runs in the `github-release` job,
-before the Release is created. It retries briefly to absorb registry propagation.
+before the Release is created. It retries every 5 seconds, for up to 12 minutes in all, to absorb registry
+propagation.
 
 Usage: `node scripts/verify-published.mjs '<published packages JSON>' '<space-separated expected names>'`. No flags or
 environment variables.
@@ -271,4 +277,25 @@ runner).
 
 ```text
 node scripts/verify-published.mjs '[{"name":"onadiet","version":"0.2.0"}]' 'onadiet'
+```
+
+### tree-tested.mjs
+
+Proves that a merge commit may be tagged without waiting for `main`'s own CI run. It asks the GitHub API for the
+merged pull request whose `merge_commit_sha` is the commit, compares the commit's tree (`git rev-parse
+<sha>^{tree}`, so the commit must be fetched locally) with the tree of that pull request's head commit, and checks
+that the latest run of each required check (`check (22)`, `check (24)`, `integration`) on that head concluded
+`success`. It exits 0 with one line giving the reason, or 1 naming what it could not prove. It fails closed: an API
+or git error is a refusal, never a pass.
+
+Usage: `GITHUB_TOKEN="$(gh auth token)" node scripts/tree-tested.mjs <full merge commit SHA>`. `GITHUB_REPOSITORY`
+(default `on-a-diet/onadiet`) names the repository. The token is only sent to api.github.com and is never printed.
+
+Errors: the argument is not a 40-character SHA; `GITHUB_TOKEN` is unset; no merged pull request has that SHA as its
+merge commit (a rebase merge, a direct push or a wrong SHA); the trees differ (the pull request changed after its
+checks, or the merge was not a squash of the head); a required check has no run or its latest run did not succeed; a
+GitHub API call or `git rev-parse` failed.
+
+```text
+GITHUB_TOKEN="$(gh auth token)" node scripts/tree-tested.mjs c01a162d1d2be9c5825ffb62adb5e23124ebfae3
 ```

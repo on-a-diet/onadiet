@@ -88,14 +88,18 @@ and the tag goes on the commit that pull request makes on `main`.
    `node scripts/changelog-section.mjs <version>` prints the section, and the five packed tarballs pass
    `verify-tarballs --require-extra` with the private needles. A person opens it, so its CI
    runs without anyone approving the runs.
-5. **Tag the merge commit by SHA and push the tag**, once its CI run on `main` is green: all three required checks,
-   `check (22)`, `check (24)` and `integration`, finished on that commit, not just "no pending checks". Read `main`'s
-   open code-scanning alerts first ([checklist](#security-checklist-before-the-tag)). An agent does this with the
-   maintainer's credentials; the maintainer's one release step is the approval in step 6. A SHA, so that a pull request
-   which lands after it cannot take the tag instead: `gh pr view <number> --json mergeCommit -q .mergeCommit.oid`
-   prints it, then `git fetch origin && git tag v<version> <sha> && git push origin v<version>`. The push prints
-   "Cannot create ref due to creations being restricted": that is the tag ruleset reporting the admin bypass, and the
-   tag is created. Confirm it with `git ls-remote --tags origin v<version>`.
+5. **Tag the merge commit by SHA and push the tag**, once `GITHUB_TOKEN="$(gh auth token)" node scripts/tree-tested.mjs <sha>`
+   passes. It proves the merge commit's tree equals the pull request head's tree and that `check (22)`,
+   `check (24)` and `integration` succeeded on that head, so the squash adds nothing `main`'s CI has not tested; do
+   not wait for that run to finish, but it must not be red when you tag. The `verify` job re-runs the whole gate
+   before anything is published. If the script refuses (for example the merge was not a squash of a tested head),
+   wait for `main`'s CI on the commit instead: all three checks finished there, not just "no pending checks". Read
+   `main`'s open code-scanning alerts first ([checklist](#security-checklist-before-the-tag)). An agent does this
+   with the maintainer's credentials; the maintainer's one release step is the approval in step 6. A SHA, so that a
+   pull request which lands after it cannot take the tag instead: `gh pr view <number> --json mergeCommit --jq .mergeCommit.oid`
+   prints it, then `git fetch origin && git tag v<version> <sha> && git push origin v<version>`.
+   The push prints "Cannot create ref due to creations being restricted": that is the tag ruleset reporting the
+   admin bypass, and the tag is created. Confirm it with `git ls-remote --tags origin v<version>`.
 6. **Wait for `verify`, then approve `release`.** The first job checks the tag against the tree, re-runs the gate and
    the audit, packs the tarballs and leak-scans them. It needs no approval. The `publish` job then waits on the
    `release` environment: open the run, choose _Review deployments_, and approve `release`. What you approve is a
@@ -483,7 +487,7 @@ This path publishes **without provenance** (there is no workflow identity to att
 | `npm error unable to authenticate`, or a package fails to publish after others did | The Trusted Publisher binding is missing, its repository, workflow or environment do not match exactly, or "Allow npm publish" is unticked. Check `npm trust list <name>`, then follow the partial-publish row below.                                                                                                                                       |
 | Provenance missing on a published package                                          | `id-token: write` was dropped from the `publish` job, or the job ran on a self-hosted runner. `github-release` fails on it, so no Release is created for such a version.                                                                                                                                                                                    |
 | A publish failed PART-WAY through the family                                       | Some packages are on the registry at this version, immutably, and the rest are not. **Do not re-run the workflow**: the registry probe refuses, correctly, and a re-run publishes nothing more. Recovery is a **patch release of the whole family**: fix what failed (the log names the package), then a patch changeset and the TL;DR at the next version. |
-| `github-release` fails at `verify-published`                                       | The registry has not caught up (the script waits up to 12 minutes in all, polling every 20 s; npm says a new version may take a few minutes to become available), or a package is missing or unattested. Use "Re-run failed jobs", which skips the green `verify` and `publish`. A full re-run stops at the already-on-the-registry guard, by design.       |
+| `github-release` fails at `verify-published`                                       | The registry has not caught up (the script waits up to 12 minutes in all, polling every 5 s; npm says a new version may take a few minutes to become available), or a package is missing or unattested. Use "Re-run failed jobs", which skips the green `verify` and `publish`. A full re-run stops at the already-on-the-registry guard, by design.        |
 | `gh release create` failed after a successful publish                              | Use "Re-run failed jobs". If the Release must be made by hand: `node ./scripts/changelog-section.mjs v<version> > notes.md`, then `gh release create v<version> --title v<version> --notes-file notes.md --verify-tag`.                                                                                                                                     |
 | A publish logs `PUT 200` but `npm view` returns 404 for minutes                    | npm acknowledges on the write path and serves reads from a replica that lags. The publish succeeded; confirm with `npm access get status <pkg>`.                                                                                                                                                                                                            |
 | `npm i <package>` cannot resolve another package of the family at `X.Y.Z`          | The family is mid-publish or a package was published alone. The packages are published together and pin each other; wait for the run to finish.                                                                                                                                                                                                             |
