@@ -519,3 +519,29 @@ describe('release workflow — supply chain', () => {
     for (const l of lines) assert.match(l, /@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, l)
   })
 })
+
+describe('release workflow — same tools as CI', () => {
+  /** Every package an `apt-get install` step of `job` installs. */
+  const aptPackages = (j) =>
+    (j?.steps ?? [])
+      .map((s) => (typeof s.run === 'string' ? s.run : ''))
+      .flatMap((run) => [...run.matchAll(/apt-get install([^\n&|;]*)/g)].map((m) => m[1]))
+      .flatMap((args) => args.trim().split(/\s+/))
+      .filter((w) => w && !w.startsWith('-'))
+
+  test('verify installs every system package the CI test job installs, since it re-runs the same tests', () => {
+    const ci = parse(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8'))
+    const needed = aptPackages(ci.jobs?.check)
+    assert.ok(needed.length > 0, 'ci.yml check installs nothing with apt-get; update this test')
+    const have = new Set(aptPackages(job('verify')))
+    for (const pkg of needed)
+      assert.ok(have.has(pkg), `release verify does not install ${pkg}, which CI's tests need`)
+  })
+
+  test('the package detector reads an apt-get line', () => {
+    const fake = {
+      steps: [{ run: 'sudo apt-get install -y --no-install-recommends zsh fish' }, { uses: 'x' }],
+    }
+    assert.deepEqual(aptPackages(fake), ['zsh', 'fish'])
+  })
+})

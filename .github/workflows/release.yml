@@ -119,6 +119,9 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
+      # The tests below include the shell-completion tests, which FAIL on CI when a shell is missing rather than
+      # skip. The runner image has bash but not zsh, so install it here exactly as ci.yml does.
+      - run: sudo apt-get install -y --no-install-recommends zsh
 
       # Only a commit that is on `main` may be released: a tag on a feature branch, or on a commit a squash
       # merge dropped, would publish a tree no review saw. Read-only: it fetches nothing but `main`.
