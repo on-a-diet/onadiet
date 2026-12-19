@@ -52,12 +52,14 @@ diet deck.pdf --to 6mb
 ```
 
 ```txt
-slimmed deck.pdf: 9.0 MB → 5.8 MB (35.8% off, re-encoded 32 images: q85, q70, q70@50%, q80@50%, q70@70%, q80@85%, q85@50%, q70@85%) → deck-balanced-diet.pdf
+slimmed deck.pdf: 9.0 MB → 5.8 MB (36.1% off, re-encoded 41 images: q70, q70@70%, q70@85%, q80@85%, q75@70%) → deck-balanced-diet.pdf
+  readability: none downscaled below 150 ppi (lowest image 59 ppi, already below)
 ```
 
-That is a real run of the published `onadiet` 0.1.1 on the 9 MB roadshow deck from [Measured, not
+That is a real run of `onadiet` 0.3.0 on the 9 MB roadshow deck from [Measured, not
 promised](#measured-not-promised). Ask the same deck for `--to 5mb` and it refuses instead: holding the
-`balanced` floor, the smallest it can reach is about 5.01 MB, so it keeps your original and says so.
+`balanced` quality floor and keeping small print readable, the smallest it can reach is about 5.9 MB, so it writes
+nothing and says so.
 
 No account. No upload. No cloud. It's your file; it stays your file.
 
@@ -285,7 +287,7 @@ Files/PDF is the launch wedge — v1 ships _only_ that, and earns each next rung
 
 ## Status & roadmap
 
-Built and published. PDF, images, SVG and folders work end to end, all five packages are on npm at `0.2.1`,
+Built and published. PDF, images, SVG and folders work end to end, all five packages are on npm at `0.3.0`,
 and the Homebrew tap and the Claude Code Skill are shipped; a cross-agent MCP server is the remaining channel.
 Build order: **PDF-to-a-target-size (safe) → images/SVG as table-stakes → folder budgets → agent Skill → the
 franchise**. See [docs/ROADMAP.md](./docs/ROADMAP.md).

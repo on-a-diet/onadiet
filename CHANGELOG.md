@@ -8,6 +8,8 @@ frozen history up to 0.1.1; new entries go here.
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-19
+
 ### Added
 
 - **`onadiet`:** a readable `diet --help`, rendered from the same description of the CLI as the parser and tab

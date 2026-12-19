@@ -80,7 +80,9 @@ and the tag goes on the commit that pull request makes on `main`.
    manifests now carry and the UTC date of the publish (fix the heading before the merge if the publish slips to a
    later UTC day), and open a new, empty `## [Unreleased]` above it. The release notes are that section:
    `./scripts/changelog-section.mjs` quotes it, and the workflow refuses a tag whose version has no section or an empty
-   one, before anything is published. Update every place the documents state the version.
+   one, before anything is published. Update every place the documents state the version, and the `version` in
+   `.claude-plugin/plugin.json`: Claude Code keeps people who installed the Skill on the version that file names
+   until it changes, so a release that leaves it alone never reaches them.
 4. **Check the branch, then open the pull request, wait for green, and squash-merge it** once it is approved. Before
    opening it: `node scripts/check-release.mjs --tag v<version>` passes (and fails for a wrong tag, as a control),
    `node scripts/changelog-section.mjs <version>` prints the section, and the five packed tarballs pass
