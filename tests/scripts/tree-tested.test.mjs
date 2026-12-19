@@ -30,9 +30,11 @@ const pr = {
   merged_at: '2026-12-01T00:00:00Z',
   merge_commit_sha: SHA,
   head: { sha: HEAD },
+  base: { ref: 'main' },
 }
-const run = (name, conclusion, id = 1) => ({
-  check_runs: [{ id, name, conclusion, status: 'completed' }],
+const ACTIONS = { slug: 'github-actions' }
+const run = (name, conclusion, id = 1, app = ACTIONS) => ({
+  check_runs: [{ id, name, conclusion, status: 'completed', app }],
 })
 
 function routes(over = {}) {
@@ -89,8 +91,8 @@ test('uses the latest run of a check, so a green re-run after a red one passes a
   const key = `commits/${HEAD}/check-runs?per_page=100&check_name=integration`
   const runs = (a, b) => ({
     check_runs: [
-      { id: 1, name: 'integration', conclusion: a },
-      { id: 2, name: 'integration', conclusion: b },
+      { id: 1, name: 'integration', conclusion: a, app: ACTIONS },
+      { id: 2, name: 'integration', conclusion: b, app: ACTIONS },
     ],
   })
   assert.equal(
@@ -140,4 +142,43 @@ test('fails closed on an API error, a git error, a missing token and a bad SHA',
   assert.match(gitErr.reason, /unknown revision/)
   assert.equal((await treeTested(SHA, { ...base(fakeFetch(routes())), token: '' })).ok, false)
   assert.equal((await treeTested('main', base(fakeFetch(routes())))).ok, false)
+})
+
+test('refuses a pull request that merged into a branch other than main', async () => {
+  const api = fakeFetch(
+    routes({ [`commits/${SHA}/pulls`]: [{ ...pr, base: { ref: 'release/x' } }] }),
+  )
+  const res = await treeTested(SHA, base(api))
+  assert.equal(res.ok, false)
+  assert.match(res.reason, /merged into release\/x, not main/)
+})
+
+test('counts only runs reported by GitHub Actions, so a same-named run from another app is ignored', async () => {
+  const other = { slug: 'some-other-app' }
+  const api = fakeFetch(
+    routes({
+      [`commits/${HEAD}/check-runs?per_page=100&check_name=integration`]: {
+        check_runs: [
+          { id: 1, name: 'integration', conclusion: 'failure', status: 'completed', app: ACTIONS },
+          { id: 2, name: 'integration', conclusion: 'success', status: 'completed', app: other },
+        ],
+      },
+    }),
+  )
+  const res = await treeTested(SHA, base(api))
+  assert.equal(res.ok, false)
+  assert.match(res.reason, /integration: failure/)
+  const onlyOther = fakeFetch(
+    routes({
+      [`commits/${HEAD}/check-runs?per_page=100&check_name=integration`]: run(
+        'integration',
+        'success',
+        3,
+        other,
+      ),
+    }),
+  )
+  const res2 = await treeTested(SHA, base(onlyOther))
+  assert.equal(res2.ok, false)
+  assert.match(res2.reason, /integration: no run/)
 })

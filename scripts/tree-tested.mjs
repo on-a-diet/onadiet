@@ -17,6 +17,10 @@ import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 export const REQUIRED_CHECKS = ['check (22)', 'check (24)', 'integration']
+/** Only runs reported by GitHub Actions count: the branch ruleset binds the required checks to that app. */
+const CHECKS_APP = 'github-actions'
+/** A release is tagged on main, so the pull request must have merged into it. */
+const RELEASE_BRANCH = 'main'
 const DEFAULT_REPO = 'on-a-diet/onadiet'
 
 /** The tree id of a local commit, read with git. */
@@ -60,6 +64,12 @@ export async function treeTested(
       (p) => p?.merged_at && p.merge_commit_sha === sha,
     )
     if (!pr) return { ok: false, reason: `no merged pull request has ${sha} as its merge commit` }
+    if (pr.base?.ref !== RELEASE_BRANCH) {
+      return {
+        ok: false,
+        reason: `pull request #${pr.number} merged into ${pr.base?.ref ?? 'an unknown branch'}, not ${RELEASE_BRANCH}`,
+      }
+    }
     const head = pr.head?.sha
     if (!head) return { ok: false, reason: `pull request #${pr.number} reports no head commit` }
 
@@ -79,7 +89,9 @@ export async function treeTested(
       const body = await get(
         `commits/${head}/check-runs?per_page=100&check_name=${encodeURIComponent(name)}`,
       )
-      const runs = (body?.check_runs ?? []).filter((r) => r?.name === name)
+      const runs = (body?.check_runs ?? []).filter(
+        (r) => r?.name === name && r?.app?.slug === CHECKS_APP,
+      )
       const latest = runs.reduce((a, b) => (a && a.id > b.id ? a : b), undefined)
       if (!latest) missing.push(`${name}: no run on ${head}`)
       else if (latest.conclusion !== 'success') {

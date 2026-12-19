@@ -91,7 +91,9 @@ and the tag goes on the commit that pull request makes on `main`.
 5. **Tag the merge commit by SHA and push the tag**, once `GITHUB_TOKEN="$(gh auth token)" node scripts/tree-tested.mjs <sha>`
    passes. It proves the merge commit's tree equals the pull request head's tree and that `check (22)`,
    `check (24)` and `integration` succeeded on that head, so the squash adds nothing `main`'s CI has not tested; do
-   not wait for that run to finish, but it must not be red when you tag. The `verify` job re-runs the whole gate
+   not wait for `main`'s CI run on this commit to finish, but it may only be pending, never failed, when you tag.
+   The script also requires the pull request to have merged into `main`, and counts only check runs reported by
+   GitHub Actions. The `verify` job re-runs the whole gate
    before anything is published. If the script refuses (for example the merge was not a squash of a tested head),
    wait for `main`'s CI on the commit instead: all three checks finished there, not just "no pending checks". Read
    `main`'s open code-scanning alerts first ([checklist](#security-checklist-before-the-tag)). An agent does this
