@@ -68,3 +68,22 @@ test('the timeout detector sees a job without one, or with a non-number', () => 
   const jobs = { a: { 'timeout-minutes': 5 }, b: {}, c: { 'timeout-minutes': '5' } }
   assert.deepEqual(jobsWithoutTimeout({ jobs }), ['b', 'c'])
 })
+
+/** The aggregator's result-check step, or `undefined`. */
+function aggregatorStep(workflow) {
+  return (workflow?.jobs?.integration?.steps ?? []).find((s) => typeof s.run === 'string')
+}
+
+test('`integration` (the required check) aggregates both integration jobs and fails unless they passed', () => {
+  const job = ci.jobs?.integration
+  assert.ok(job, 'ci.yml has no job named `integration`')
+  assert.deepEqual([...(job.needs ?? [])].sort(), ['integration-fast', 'integration-pdf'])
+  // Without always() a failed need would skip this job, and a skipped required check does not block a merge.
+  assert.equal(job.if, 'always()')
+  const step = aggregatorStep(ci)
+  assert.ok(step, '`integration` has no run step')
+  assert.equal(step.env?.FAST, '${{ needs.integration-fast.result }}')
+  assert.equal(step.env?.PDF, '${{ needs.integration-pdf.result }}')
+  assert.match(step.run, /\[ "\$FAST" = success \] \|\| .*exit 1/)
+  assert.match(step.run, /success \| skipped\) ;;\s+\*\) .*exit 1/)
+})
