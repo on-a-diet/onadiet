@@ -692,11 +692,13 @@ and now takes two linear scans. **Deferred:**
   instead of by regex replaces, which also missed comments ending in `--!>` and end tags such as `</script foo>`.
   CI's `check` job now runs the site checker and its tests (`pnpm run test:site`, `pnpm run check:site`), which no
   workflow ran before.
-- _minor_ · `--include`/`--exclude` globs compile each `*` to `[^/]*`, so a pattern with many stars takes polynomial
-  time in the length of a path segment: `*a*a*a*a` took 129 ms on a 201-character name, 2.1 s on 401 and 31 s on 801.
-  The pattern is the user's own and a segment holds at most 255 bytes on common filesystems, so only an unusual
-  pattern of the user's own slows their own run. Match the stars without backtracking. → when the glob matcher next
-  changes.
+- _[resolved]_ · ~~_minor_ · `--include`/`--exclude` globs compiled each `*` to `[^/]*`, so a pattern with many stars
+  took polynomial time in the length of a path segment: `*a*a*a*a` took 129 ms on a 201-character name, 2.1 s on 401
+  and 31 s on 801.~~ Fixed: `matchGlob` no longer builds a regular expression. It reads the name once and keeps the
+  set of every place the pattern could have reached, so a match takes time proportional to the name's length times
+  the pattern's, whatever the pattern; the 401-character case now takes under a millisecond. A test compares it with
+  the old regular-expression matcher on 20,000 generated patterns and paths. One deliberate difference: `**` now also
+  matches a line break inside a name, which the old `.*` did not.
 - _nit_ · `scripts/verify-published.mjs` builds the registry URL with `name.replace('/', '%2f')`, flagged as
   incomplete sanitization. A package name holds at most one slash and the names come from the repository's own list,
   so nothing reaches it; `replaceAll` would say so plainly. → the next release-script change.

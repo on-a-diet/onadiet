@@ -10,19 +10,25 @@ import type { DietPlan } from './types'
 
 const SEP = '/'
 
-/** Escape the RegExp metacharacters that aren't glob operators. */
-function escapeLiteral(char: string): string {
-  return char.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-}
+/**
+ * One step of a compiled glob. `star` = any run of non-`/` (a single `*`); `any` = any run, `/` included (a
+ * doubled `*`, the globstar); `segments` = zero or more whole path segments, each ending in `/` (a globstar
+ * immediately before a `/`); `one` = one non-`/` (`?`); `literal` = that exact character.
+ */
+type GlobToken =
+  | { readonly kind: 'literal'; readonly char: string }
+  | { readonly kind: 'one' }
+  | { readonly kind: 'star' }
+  | { readonly kind: 'any' }
+  | { readonly kind: 'segments' }
 
 /**
- * Compile a glob to an anchored RegExp source. Supported subset (documented in docs/guide/folders.md): `*` = any run of
- * non-`/`; a doubled `*` (globstar) = any run including `/`; a globstar immediately before a `/` = zero or
- * more whole path segments; `?` = one non-`/`. Everything else is literal. (No brace `{a,b}` or char classes
- * in v0.3 — a comma list is split by the CLI.)
+ * Compile a glob to its steps. Supported subset (documented in docs/guide/folders.md): `*`, a doubled `*`, a
+ * doubled `*` followed by `/`, and `?`, as in {@link GlobToken}. Everything else is literal. No brace `{a,b}` or
+ * character classes: the CLI splits a comma list into separate patterns.
  */
-function globToRegExpSource(glob: string): string {
-  let out = ''
+function compileGlobTokens(glob: string): readonly GlobToken[] {
+  const tokens: GlobToken[] = []
   for (let i = 0; i < glob.length; i += 1) {
     const c = glob[i]!
     if (c === '*') {
@@ -30,23 +36,99 @@ function globToRegExpSource(glob: string): string {
         i += 1
         if (glob[i + 1] === SEP) {
           i += 1
-          out += '(?:[^/]*/)*' // globstar + slash → zero or more whole path segments
+          tokens.push({ kind: 'segments' })
         } else {
-          out += '.*' // bare globstar → anything, including a slash
+          tokens.push({ kind: 'any' })
         }
       } else {
-        out += '[^/]*' // single star → a run within one segment
+        tokens.push({ kind: 'star' })
       }
     } else if (c === '?') {
-      out += '[^/]'
+      tokens.push({ kind: 'one' })
     } else {
-      out += escapeLiteral(c)
+      tokens.push({ kind: 'literal', char: c })
     }
   }
-  return out
+  return tokens
 }
 
-const globCache = new Map<string, RegExp>()
+/**
+ * Does `text` match the whole of `tokens`? Walks `text` once, keeping the set of every place the glob could
+ * have reached so far, so the time is (characters × steps) whatever the pattern: no backtracking, so a pattern
+ * with many stars cannot slow a run down the way a backtracking regular expression would.
+ *
+ * Place `2i` means "about to match step `i`"; place `2i + 1` exists only for a `segments` step and means
+ * "inside one of its path segments, which must still end in `/`". Place `2n` (past the last step) accepts.
+ */
+function matchTokens(tokens: readonly GlobToken[], text: string): boolean {
+  const n = tokens.length
+  const size = 2 * n + 2
+  let current = new Uint8Array(size)
+  let next = new Uint8Array(size)
+
+  /** Mark place `2i` and every place reachable from it without reading a character. */
+  const reach = (set: Uint8Array, start: number): void => {
+    for (let i = start; i <= n; i += 1) {
+      if (set[2 * i] === 1) return // already marked, and so is everything after it
+      set[2 * i] = 1
+      const kind = i < n ? tokens[i]!.kind : undefined
+      if (kind !== 'star' && kind !== 'any' && kind !== 'segments') return
+    }
+  }
+
+  reach(current, 0)
+  // By UTF-16 code unit, as the glob is read: a character outside the Basic Multilingual Plane is two units on
+  // both sides, so a literal emoji in a pattern still matches the same emoji in a path.
+  for (let k = 0; k < text.length; k += 1) {
+    const c = text[k]!
+    next.fill(0)
+    let alive = false
+    for (let i = 0; i < n; i += 1) {
+      const token = tokens[i]!
+      if (current[2 * i] === 1) {
+        switch (token.kind) {
+          case 'literal':
+            if (c === token.char) {
+              reach(next, i + 1)
+              alive = true
+            }
+            break
+          case 'one':
+            if (c !== SEP) {
+              reach(next, i + 1)
+              alive = true
+            }
+            break
+          case 'star':
+            if (c !== SEP) {
+              reach(next, i)
+              alive = true
+            }
+            break
+          case 'any':
+            reach(next, i)
+            alive = true
+            break
+          case 'segments':
+            if (c === SEP) reach(next, i)
+            else next[2 * i + 1] = 1
+            alive = true
+            break
+        }
+      }
+      if (current[2 * i + 1] === 1) {
+        if (c === SEP) reach(next, i)
+        else next[2 * i + 1] = 1
+        alive = true
+      }
+    }
+    if (!alive) return false
+    ;[current, next] = [next, current]
+  }
+  return current[2 * n] === 1
+}
+
+const globCache = new Map<string, readonly GlobToken[]>()
 // Patterns come from config (`--include`/`--exclude`), so in practice the cache holds a handful of entries.
 // The bound is defensive: if globs ever became request-derived, an unbounded module-level Map would be a slow
 // memory leak on a long-lived server. At the cap we evict the oldest (Map preserves insertion order) — a
@@ -60,19 +142,19 @@ export function globCacheSize(): number {
   return globCache.size
 }
 
-/** Compile (and memoize) a glob to an anchored RegExp — the walk tests every file against every pattern, so
+/** Compile (and memoize) a glob to its steps — the walk tests every file against every pattern, so
  * recompiling per call would be pure waste on the hot path. Deterministic: the cache is keyed by the glob. */
-function compileGlob(glob: string): RegExp {
-  let re = globCache.get(glob)
-  if (re === undefined) {
-    re = new RegExp(`^${globToRegExpSource(glob)}$`)
+function compileGlob(glob: string): readonly GlobToken[] {
+  let tokens = globCache.get(glob)
+  if (tokens === undefined) {
+    tokens = compileGlobTokens(glob)
     if (globCache.size >= GLOB_CACHE_MAX) {
       const oldest = globCache.keys().next().value
       if (oldest !== undefined) globCache.delete(oldest)
     }
-    globCache.set(glob, re)
+    globCache.set(glob, tokens)
   }
-  return re
+  return tokens
 }
 
 /**
@@ -84,9 +166,9 @@ function compileGlob(glob: string): RegExp {
 export function matchGlob(relPath: string, glob: string): boolean {
   const g = glob.trim()
   if (g === '') return false
-  const re = compileGlob(g)
-  if (g.includes(SEP)) return re.test(relPath)
-  return relPath.split(SEP).some((seg) => seg !== '' && re.test(seg))
+  const tokens = compileGlob(g)
+  if (g.includes(SEP)) return matchTokens(tokens, relPath)
+  return relPath.split(SEP).some((seg) => seg !== '' && matchTokens(tokens, seg))
 }
 
 /**

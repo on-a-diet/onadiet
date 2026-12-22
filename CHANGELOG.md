@@ -8,6 +8,13 @@ frozen history up to 0.1.1; new entries go here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`@onadiet/core`, `onadiet`:** an `--include` or `--exclude` pattern with many `*` no longer slows a folder run
+  down on long names: `*a*a*a*a` against a 401-character name took about 2 seconds, and twice as long a name about 31
+  seconds; matching now takes time in proportion to the name and the pattern, under a millisecond for that case. A
+  `**` now also matches a line break inside a file name, as it matches any other character.
+
 ### Security
 
 - **`@onadiet/svg`, `onadiet`:** the repository now resolves `css-what` 8.1.0 for svgo, which fixes GHSA-2xp8-p559-r942
