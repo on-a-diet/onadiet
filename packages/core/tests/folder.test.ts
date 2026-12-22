@@ -89,8 +89,11 @@ describe('matchGlob', () => {
     let compared = 0
     let matched = 0
     for (let n = 0; n < 20_000; n += 1) {
-      const glob = build(['a', 'b', '.', '/', '*', '?', '**', '**/'], 6)
-      const relPath = build(['a', 'b', '.', '/'], 8)
+      const glob = build(
+        ['a', 'b', '.', '/', ' ', '(', '\\', '[', 'é', '😀', '*', '?', '**', '**/'],
+        6,
+      )
+      const relPath = build(['a', 'b', '.', '/', ' ', '(', '\\', '[', 'é', '😀', '*', '?'], 10)
       const expected = referenceMatchGlob(relPath, glob)
       if (matchGlob(relPath, glob) !== expected) {
         expect.fail(
@@ -101,7 +104,7 @@ describe('matchGlob', () => {
       if (expected) matched += 1
     }
     expect(compared).toBe(20_000)
-    expect(matched).toBeGreaterThan(1_000) // the cases exercise matches, not only mismatches
+    expect(matched).toBeGreaterThan(500) // the cases exercise matches, not only mismatches
     expect(compared - matched).toBeGreaterThan(1_000)
   })
 
