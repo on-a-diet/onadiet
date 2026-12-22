@@ -58,7 +58,93 @@ describe('matchGlob', () => {
     expect(matchGlob('', 'anything')).toBe(false)
     expect(matchGlob('x', '')).toBe(false) // empty glob matches nothing
   })
+
+  it('matches a character outside the Basic Multilingual Plane, literally and with ?', () => {
+    expect(matchGlob('photos/😀.jpg', '😀.jpg')).toBe(true)
+    expect(matchGlob('photos/😀.jpg', 'photos/😀.*')).toBe(true)
+    expect(matchGlob('😀', '??')).toBe(true) // ? is one UTF-16 code unit; the emoji is two
+    expect(matchGlob('😀', '?')).toBe(false)
+  })
+
+  it('a globstar matches a line break in a name, as it matches any other character', () => {
+    expect(matchGlob('secret/a\nb.pdf', 'secret/**')).toBe(true)
+    expect(matchGlob('a\nb.pdf', '*.pdf')).toBe(true)
+  })
+
+  it('agrees with the regular-expression matcher it replaced, on thousands of generated patterns and paths', () => {
+    let state = 0x9e3779b9 // fixed seed: the same cases on every run
+    const random = (): number => {
+      state = (state + 0x6d2b79f5) | 0
+      let t = Math.imul(state ^ (state >>> 15), 1 | state)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!
+    const build = (parts: readonly string[], maxLength: number): string => {
+      let out = ''
+      const length = Math.floor(random() * (maxLength + 1))
+      for (let i = 0; i < length; i += 1) out += pick(parts)
+      return out
+    }
+    let compared = 0
+    let matched = 0
+    for (let n = 0; n < 20_000; n += 1) {
+      const glob = build(['a', 'b', '.', '/', '*', '?', '**', '**/'], 6)
+      const relPath = build(['a', 'b', '.', '/'], 8)
+      const expected = referenceMatchGlob(relPath, glob)
+      if (matchGlob(relPath, glob) !== expected) {
+        expect.fail(
+          `matchGlob(${JSON.stringify(relPath)}, ${JSON.stringify(glob)}) should be ${expected}`,
+        )
+      }
+      compared += 1
+      if (expected) matched += 1
+    }
+    expect(compared).toBe(20_000)
+    expect(matched).toBeGreaterThan(1_000) // the cases exercise matches, not only mismatches
+    expect(compared - matched).toBeGreaterThan(1_000)
+  })
+
+  it('a pattern with many stars stays fast on a long name that does not match', () => {
+    // The regular expression this replaced backtracked: this case took about 2 s, and twice as long a name 31 s.
+    const name = `${'a'.repeat(400)}b`
+    const started = performance.now()
+    expect(matchGlob(name, '*a*a*a*a')).toBe(false)
+    expect(matchGlob(`dir/${name}`, '**/*a*a*a*a')).toBe(false)
+    expect(performance.now() - started).toBeLessThan(250)
+  })
 })
+
+/** The regular-expression matcher `matchGlob` used before, kept here as the reference the new one must agree
+ * with (on names without line breaks, where the two differ by design). */
+function referenceMatchGlob(relPath: string, glob: string): boolean {
+  const g = glob.trim()
+  if (g === '') return false
+  let source = ''
+  for (let i = 0; i < g.length; i += 1) {
+    const c = g[i]!
+    if (c === '*') {
+      if (g[i + 1] === '*') {
+        i += 1
+        if (g[i + 1] === '/') {
+          i += 1
+          source += '(?:[^/]*/)*'
+        } else {
+          source += '.*'
+        }
+      } else {
+        source += '[^/]*'
+      }
+    } else if (c === '?') {
+      source += '[^/]'
+    } else {
+      source += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    }
+  }
+  const re = new RegExp(`^${source}$`)
+  if (g.includes('/')) return re.test(relPath)
+  return relPath.split('/').some((seg) => seg !== '' && re.test(seg))
+}
 
 describe('includeExclude', () => {
   it('defaults to including everything when no lists are given', () => {
