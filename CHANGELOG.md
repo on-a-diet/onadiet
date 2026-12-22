@@ -8,6 +8,17 @@ frozen history up to 0.1.1; new entries go here.
 
 ## [Unreleased]
 
+### Security
+
+- **`@onadiet/svg`, `onadiet`:** the repository now resolves `css-what` 8.1.0 for svgo, which fixes GHSA-2xp8-p559-r942
+  (parsing a deeply nested selector overflowed the call stack), GHSA-9j36-46c5-8qff (serializing one did) and
+  GHSA-4x64-245j-54h4 (the serializer re-emitted raw CSS structural delimiters), all moderate. This covers the
+  repository's tests, builds and release audit only. A person who installs `onadiet` or `@onadiet/svg` from npm still
+  gets the `css-what` 7 that svgo 4.1.0 asks for, because npm resolves svgo's own ranges; it takes a new svgo release.
+  In probes of `<style>` selectors nested up to 30,000 levels, the overflow was never reached through svgo: with the
+  balanced plan, selectors nested about 900 to 2,000 levels deep are refused as unsupported input, and deeper ones are
+  passed over before `css-what` sees them.
+
 ## [0.3.0] — 2026-12-19
 
 ### Added
