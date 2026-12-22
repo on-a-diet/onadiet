@@ -275,8 +275,8 @@ tuning parallelism, see the [performance guide](./performance.md).
 **Glob semantics** (both `--include` and `--exclude`): a pattern **with** a `/` matches the whole relative
 path; a pattern **without** a `/` matches any path **segment**, gitignore-style — so `--exclude node_modules`
 drops the entire `node_modules/` subtree, and `--include "*.jpg"` matches a jpg at any depth. `*` = a run
-within one segment, `**` = across segments (any character, a line break included), `?` = one non-`/`; comma-separated lists are supported. Exclude
-wins over include.
+within one segment, `**` = across segments (any character, a line break included), `?` = one non-`/`;
+comma-separated lists are supported. Exclude wins over include.
 
 ## The manifest / report
 
